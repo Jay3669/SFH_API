@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { connectDatabase } from "./config/database.js";
+import { runDatabaseMigrations } from "./services/databaseMigrations.js";
 import { recoverMissingApplicationTables } from "./services/schemaRecovery.js";
 import { startHourlyNotificationReminderScheduler } from "./services/notificationService.js";
 import { startStaffOnboardingDraftCleanup } from "./services/staffOnboardingDraftCleanup.js";
@@ -9,6 +10,7 @@ import { installProcessErrorHandlers, logger } from "./utils/logger.js";
 const port = Number(process.env.PORT || 3030);
 installProcessErrorHandlers();
 await connectDatabase();
+await runDatabaseMigrations();
 await recoverMissingApplicationTables();
 startStaffOnboardingDraftCleanup();
 startHourlyNotificationReminderScheduler();

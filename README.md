@@ -7,8 +7,7 @@ Production-oriented Express 5 and PostgreSQL REST API for Surya Food Hub.
 1. Copy `.env.example` to `.env` and configure the local PostgreSQL settings (or `DATABASE_URL`) and JWT secrets.
 2. Create the PostgreSQL database.
 3. Run `npm install`.
-4. Run `npm run db:migrate`.
-5. Start with `npm run dev` or `npm start`.
+4. Start with `npm run dev` or `npm start`; the server applies pending database migrations before listening.
 
 For browser push subscriptions, configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT`. Generate a separate 32-byte encryption key for `PUSH_ENCRYPTION_KEY`:
@@ -30,7 +29,7 @@ The migration ledger and guard allow exactly the 31 approved application tables 
 
 - `npm start` - start the API
 - `npm run dev` - start with nodemon
-- `npm run db:migrate` - apply migrations with table-count validation
+- `npm run db:migrate` - manually apply pending migrations with table-count validation
 - `npm run db:status` - show migration and table status
 - `npm run seed:admin` - create an active Admin account from `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` environment variables, and assign missing `SFH-ADM-NNN` employee IDs to existing Admins (password must be at least 8 characters)
 - `npm test` - run tests

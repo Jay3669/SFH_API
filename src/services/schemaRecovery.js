@@ -16,6 +16,7 @@ const recoveryMigrations = [
   "202612180002_staff_onboarding.js",
   "202612190001_staff_onboarding_drafts.js",
   "202612190002_category_image_urls.js",
+  "202612210001_hourly_notification_reminders.js",
 ];
 
 async function getSchemaTables(transaction) {
