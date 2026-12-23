@@ -19,6 +19,11 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 Keep `PUSH_ENCRYPTION_KEY` stable after subscriptions are stored; changing it makes their
 encrypted endpoint and authentication secrets unreadable.
 
+For cross-origin frontend requests, set `CORS_ORIGINS` to a comma-separated list of allowed
+origins, or set `FRONTEND_URL` for a single frontend origin. Set these in the API service's
+environment (for example, Render's service settings); a local `.env` file is not deployed
+automatically. Credentialed requests are enabled for configured origins.
+
 Unresolved stock and production alerts are also pushed again once per hour while the recipient
 has an active push subscription. Repeats reuse the existing in-app notification and mark it unread
 again; resolving the alert stops further reminders.
