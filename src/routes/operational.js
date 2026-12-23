@@ -18,6 +18,7 @@ import {
   convertQuantityToStockUnit,
   UnitConversionError,
 } from "../utils/unitConversion.js";
+import { createInvoiceReference } from "../services/invoiceNumberService.js";
 
 const router = Router();
 router.use(authenticate);
@@ -1017,7 +1018,11 @@ router.post("/production-days/sales", requireRoles("Admin","Manager","Employee",
       throw Object.assign(new Error("Cash received must cover the cash portion of the bill."), { status: HTTP_STATUS.BAD_REQUEST });
     }
     const changeGiven = Math.max(0, cashReceived - cashTender);
-    const reference = `ORD-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+    const reference = await createInvoiceReference({
+      invoicePrefix: billing.invoicePrefix,
+      userId: req.user.id,
+      transaction,
+    });
     const paymentDetails = {
       method: paymentMethod,
       breakdown: paymentBreakdown,
