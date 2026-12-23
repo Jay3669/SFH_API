@@ -9,6 +9,7 @@ import { logger, logApplicationError, logDatabaseError } from "../utils/logger.j
 const DEFAULT_RECIPIENT_ROLES = ["Admin", "Manager"];
 const MAX_PUSH_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [150, 450];
+const HOURLY_REMINDER_POLL_INTERVAL_MS = 60 * 1000;
 
 function logNotificationFailure(context, error) {
   if (error?.name?.startsWith("Sequelize") || error?.original?.code || error?.parent?.code) {
@@ -189,7 +190,7 @@ async function decryptSubscription(row) {
   };
 }
 
-async function sendToSubscription(notification, row) {
+async function sendToSubscription(notification, row, isReminder) {
   const subscription = await decryptSubscription(row);
   const payload = JSON.stringify({
     title: notification.title,
@@ -199,6 +200,7 @@ async function sendToSubscription(notification, row) {
     data: {
       ...notification.data,
       notification_id: String(notification.id),
+      ...(isReminder ? { is_reminder: true } : {}),
     },
   });
 
@@ -262,7 +264,7 @@ async function sendToSubscription(notification, row) {
   return { delivered: false, attempts: MAX_PUSH_ATTEMPTS };
 }
 
-async function deliverPush(notification) {
+async function deliverPush(notification, { isReminder = false } = {}) {
   const configuration = getVapidConfiguration();
   if (!configuration) {
     await markPushState(notification.id, "not_configured");
@@ -289,10 +291,77 @@ async function deliverPush(notification) {
     return;
   }
 
-  const results = await Promise.all(subscriptions.map((row) => sendToSubscription(notification, row)));
+  const results = await Promise.all(subscriptions.map((row) => sendToSubscription(notification, row, isReminder)));
   const delivered = results.some((result) => result.delivered);
   const attempts = results.reduce((maximum, result) => Math.max(maximum, result.attempts), 0);
   await markPushState(notification.id, delivered ? "delivered" : "failed", attempts);
+}
+
+export async function runHourlyNotificationReminders() {
+  const notifications = await sequelize.query(
+    `WITH due_notifications AS (
+       SELECT n.id
+         FROM notifications n
+        WHERE n.resolved_at IS NULL
+          AND n.type IN (
+            'stock_low_stock',
+            'stock_out_of_stock',
+            'production_plates_low',
+            'production_plates_critical',
+            'production_insufficient_for_demand'
+          )
+          AND n.created_at <= now() - INTERVAL '1 hour'
+          AND (
+            n.last_hourly_reminder_at IS NULL
+            OR n.last_hourly_reminder_at <= now() - INTERVAL '1 hour'
+          )
+          AND EXISTS (
+            SELECT 1
+              FROM push_subscriptions ps
+             WHERE ps.user_id = n.recipient_user_id
+               AND ps.revoked_at IS NULL
+               AND (ps.expires_at IS NULL OR ps.expires_at > now())
+          )
+        ORDER BY n.created_at
+        LIMIT 100
+        FOR UPDATE SKIP LOCKED
+     )
+     UPDATE notifications n
+        SET last_hourly_reminder_at = now(),
+            is_read = false,
+            read_at = NULL
+       FROM due_notifications due
+      WHERE n.id = due.id
+      RETURNING n.*`,
+    { type: QueryTypes.SELECT },
+  );
+
+  await Promise.all(notifications.map((notification) => deliverPush(notification, { isReminder: true })));
+  return notifications.length;
+}
+
+export function startHourlyNotificationReminderScheduler() {
+  let running = false;
+  const runReminders = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const count = await runHourlyNotificationReminders();
+      if (count > 0) {
+        logger.info("Hourly reminders processed for unresolved alerts", {
+          eventType: "push_delivery",
+          count,
+        });
+      }
+    } catch (error) {
+      logNotificationFailure("hourly notification reminder scan failed", error);
+    } finally {
+      running = false;
+    }
+  };
+
+  void runReminders();
+  return setInterval(runReminders, HOURLY_REMINDER_POLL_INTERVAL_MS);
 }
 
 export async function publishBusinessEvent(event) {

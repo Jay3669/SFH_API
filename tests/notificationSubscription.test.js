@@ -8,6 +8,7 @@ import {
   getVapidPublicKey,
   publishBusinessEvent,
   refreshUserSubscriptionFlag,
+  runHourlyNotificationReminders,
 } from "../src/services/notificationService.js";
 
 test("login subscription refresh derives the flag from active subscriptions", async () => {
@@ -60,6 +61,50 @@ test("business notifications include the required creation timestamp", async () 
     update.mock.restore();
     create.mock.restore();
     query.mock.restore();
+  }
+});
+
+test("hourly reminders claim unresolved alerts once due and retain one inbox notification", async () => {
+  const keyNames = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"];
+  const previousKeys = Object.fromEntries(keyNames.map((key) => [key, process.env[key]]));
+  keyNames.forEach((key) => delete process.env[key]);
+
+  const query = mock.method(sequelize, "query", async (statement, options) => {
+    assert.match(statement, /resolved_at IS NULL/);
+    assert.match(statement, /stock_low_stock/);
+    assert.match(statement, /production_insufficient_for_demand/);
+    assert.match(statement, /last_hourly_reminder_at <= now\(\) - INTERVAL '1 hour'/);
+    assert.match(statement, /push_subscriptions/);
+    assert.match(statement, /FOR UPDATE SKIP LOCKED/);
+    assert.match(statement, /is_read = false/);
+    assert.match(statement, /RETURNING n\.\*/);
+    assert.equal(options.type, "SELECT");
+    return [{
+      id: "notification-1",
+      recipient_user_id: "7",
+      title: "Stock is running low",
+      body: "Item has 2 remaining.",
+      data: {},
+      severity: "warning",
+    }];
+  });
+  const update = mock.method(Notification, "update", async () => [1]);
+
+  try {
+    assert.equal(await runHourlyNotificationReminders(), 1);
+    assert.equal(query.mock.callCount(), 1);
+    assert.deepEqual(update.mock.calls[0].arguments[0], {
+      push_delivery_state: "not_configured",
+      push_attempts: 0,
+      last_push_attempt_at: null,
+    });
+  } finally {
+    update.mock.restore();
+    query.mock.restore();
+    keyNames.forEach((key) => {
+      if (previousKeys[key] === undefined) delete process.env[key];
+      else process.env[key] = previousKeys[key];
+    });
   }
 });
 

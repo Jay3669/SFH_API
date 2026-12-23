@@ -146,6 +146,7 @@ export const Notification = entity("notifications", {
   push_delivery_state: { type: DataTypes.STRING(24), defaultValue: "not_configured" },
   push_attempts: { type: DataTypes.INTEGER, defaultValue: 0 },
   last_push_attempt_at: DataTypes.DATE,
+  last_hourly_reminder_at: DataTypes.DATE,
   expires_at: DataTypes.DATE,
 }, { timestamps: false });
 
