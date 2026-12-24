@@ -87,6 +87,8 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/api/cash-drawers?branch_id=:id` | List cash drawers for the selected branch | Protected |
 | POST | `/api/cash-drawers/open` | Open cash drawer | Admin/Manager/Employee |
 
+Category names are unique case-insensitively within their branch and `category_type`, so a stock category and a menu category may share a name.
+
 ### Stock-item branch assignment contract
 
 Create and update requests may provide `branch_ids: ["12", "18"]`. IDs must be unique, active, and authorized for the signed-in user. Create also accepts legacy `branch_id`; if `branch_ids` is absent, that branch becomes the sole assignment. If both are supplied, `branch_id` must be included in `branch_ids`. On create, legacy `available_balance` and `average_unit_cost` initialize only the `branch_id` (or first `branch_ids` entry); other branches start at zero. `reorder_level` remains shared item metadata.
