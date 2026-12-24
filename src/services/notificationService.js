@@ -453,8 +453,12 @@ export async function publishRecordAction({
 export async function evaluateStockAlert(item, actor) {
   try {
     const id = String(item.id);
-    const lowKey = hashKey(`stock-alert:low:${id}`);
-    const outKey = hashKey(`stock-alert:out:${id}`);
+    const branchId = item.branch_id == null ? null : String(item.branch_id);
+    if (!branchId) return;
+    const lowKey = hashKey(`stock-alert:low:${id}:${branchId}`);
+    const outKey = hashKey(`stock-alert:out:${id}:${branchId}`);
+    const legacyLowKey = hashKey(`stock-alert:low:${id}`);
+    const legacyOutKey = hashKey(`stock-alert:out:${id}`);
     const available = Number(item.available_balance || 0);
     const threshold = Number(item.reorder_level || 0);
     const condition = !item.is_active
@@ -467,14 +471,22 @@ export async function evaluateStockAlert(item, actor) {
 
     if (!condition) {
       await Notification.update({ resolved_at: new Date() }, {
-        where: { dedupe_key: { [Op.in]: [lowKey, outKey] }, resolved_at: null },
+        where: {
+          branch_id: branchId,
+          dedupe_key: { [Op.in]: [lowKey, outKey, legacyLowKey, legacyOutKey] },
+          resolved_at: null,
+        },
       });
       return;
     }
 
     const resolvedKey = condition === "out" ? lowKey : outKey;
     await Notification.update({ resolved_at: new Date() }, {
-      where: { dedupe_key: resolvedKey, resolved_at: null },
+      where: {
+        branch_id: branchId,
+        dedupe_key: { [Op.in]: [resolvedKey, condition === "out" ? legacyLowKey : legacyOutKey] },
+        resolved_at: null,
+      },
     });
     const isOut = condition === "out";
     const itemName = item.name || `Stock item ${id}`;
@@ -483,11 +495,11 @@ export async function evaluateStockAlert(item, actor) {
       module: "inventory",
       title: isOut ? "Stock item is out of stock" : "Stock is running low",
       body: `${itemName} has ${available} remaining; the reorder level is ${threshold}.`,
-      branchId: item.branch_id,
+      branchId,
       actorUserId: actor?.id,
       actorName: actorName(actor),
       entityId: item.id,
-      actionUrl: `/admin/stock?branchId=${encodeURIComponent(item.branch_id)}&stockItemId=${encodeURIComponent(item.id)}`,
+      actionUrl: `/admin/stock?branchId=${encodeURIComponent(branchId)}&stockItemId=${encodeURIComponent(item.id)}`,
       data: { available_balance: available, reorder_level: threshold, condition },
       dedupeKey: isOut ? outKey : lowKey,
       severity: isOut ? "critical" : "warning",
@@ -495,6 +507,27 @@ export async function evaluateStockAlert(item, actor) {
     });
   } catch (error) {
     logNotificationFailure(`could not evaluate stock alert for item ${item?.id || "unknown"}`, error);
+  }
+}
+
+export async function resolveStockAlertsForBranches(stockItemId, branchIds) {
+  const id = String(stockItemId);
+  for (const branchId of branchIds) {
+    const branch = String(branchId);
+    await Notification.update({ resolved_at: new Date() }, {
+      where: {
+        branch_id: branch,
+        dedupe_key: {
+          [Op.in]: [
+            hashKey(`stock-alert:low:${id}:${branch}`),
+            hashKey(`stock-alert:out:${id}:${branch}`),
+            hashKey(`stock-alert:low:${id}`),
+            hashKey(`stock-alert:out:${id}`),
+          ],
+        },
+        resolved_at: null,
+      },
+    });
   }
 }
 

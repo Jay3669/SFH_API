@@ -12,6 +12,7 @@ export const APPLICATION_TABLES = [
   "categories",
   "menu_items",
   "stock_items",
+  "stock_item_branches",
   "suppliers",
   "purchases",
   "purchase_items",

@@ -26,20 +26,20 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | POST | `/api/menu-items/createMenuItem` | Create a menu item with optional variants | Admin/Manager |
 | PUT | `/api/menu-items/updateMenuItem/:id` | Update menu item | Admin/Manager |
 | DELETE | `/api/menu-items/deleteMenuItem/:id` | Deactivate menu item | Admin |
-| GET | `/api/inventory/getAllItems` | List stock items | Protected |
+| GET | `/api/inventory/getAllItems?branch_id=:id` | List stock items assigned to an authorized active branch (omitting `branch_id` lists items shared with any authorized branch) | Protected |
 | GET | `/api/inventory/getItemById/:id` | Get stock item | Protected |
-| POST | `/api/inventory/createItem` | Create stock item (optional `image_url`) | Admin/Manager |
-| PUT | `/api/inventory/updateItem/:id` | Update stock item, including optional `image_url` | Admin/Manager |
-| POST | `/api/inventory/items/:id/movements` | Receive, issue, or count stock; records a movement and updates on-hand balance | Admin/Manager |
+| POST | `/api/inventory/createItem` | Create stock item; accept `branch_ids` for multi-branch assignment or legacy `branch_id` for a single branch | Admin/Manager |
+| PUT | `/api/inventory/updateItem/:id` | Update shared metadata, branch-specific balance/cost for `branch_id`, and synchronize assignments when `branch_ids` is supplied | Admin/Manager |
+| POST | `/api/inventory/items/:id/movements` | Receive, issue, or count stock for an assigned branch (`branch_id` is optional for legacy single-branch clients); records a movement and updates on-hand balance | Admin/Manager |
 | DELETE | `/api/inventory/deleteItem/:id` | Deactivate stock item | Admin |
 | GET | `/api/inventory/units` | List units | Protected |
 | POST | `/api/inventory/units` | Find or create a stock unit code used by inventory items | Admin/Manager |
-| POST | `/api/inventory/addPurchase` | Create purchase | Admin/Manager |
+| POST | `/api/inventory/addPurchase` | Create a purchase for an authorized branch; each stock item must be assigned there | Admin/Manager |
 | GET | `/api/inventory/getAllPurchases` | List purchases | Protected |
 | GET | `/api/inventory/getPurchaseById/:id` | Get purchase | Protected |
-| POST | `/api/inventory/purchases/:id/receive` | Receive purchase | Admin/Manager |
-| POST | `/api/inventory/purchases/:id/cancel` | Cancel purchase | Admin/Manager |
-| POST | `/api/inventory/addUsage` | Record stock usage | Admin/Manager |
+| POST | `/api/inventory/purchases/:id/receive` | Receive purchase into that branch's quantity and weighted-average cost | Admin/Manager |
+| POST | `/api/inventory/purchases/:id/cancel` | Cancel draft purchase or reverse received branch stock when unconsumed; keeps reversal movements | Admin/Manager |
+| POST | `/api/inventory/addUsage` | Record usage from the selected branch's quantity and record its average-cost snapshot | Admin/Manager |
 | GET | `/api/inventory/getAllUsages` | List usage movements | Protected |
 | GET | `/api/inventory/getUsageById/:id` | Get usage movement | Protected |
 | PUT | `/api/inventory/updateUsage/:id` | Update usage reason | Admin/Manager |
@@ -70,9 +70,9 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/reports/inventory?branch_id=:id` | Inventory report for the selected branch | Admin/Manager |
 | GET | `/settings` | Get settings | Protected |
 | PUT | `/settings` | Update settings | Admin/Manager |
-| GET | `/api/branches` | List active branches | Protected |
+| GET | `/api/branches` | List active branches authorized for the signed-in user | Protected |
 | POST | `/api/branches` | Create branch | Admin |
-| GET | `/api/recipes?status=active\|archived\|all` | List recipes with menu items, versions, and ingredient details | Protected |
+| GET | `/api/recipes?status=active\|archived\|all&branch_id=:id` | List recipes and ingredient state for the selected authorized branch (defaults to the first authorized branch) | Protected |
 | POST | `/api/recipes` | Create a recipe with its first version and ingredients; compatible units are converted to each stock item's base unit | Admin/Manager |
 | GET | `/api/production-days?branch_id=:id` | List production days for the selected branch | Protected |
 | GET | `/api/production-days/availability?branch_id=:id&business_date=YYYY-MM-DD` | Get active daily menu, POS sales, production, and closing totals | Protected |
@@ -80,9 +80,19 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/api/production-days/sales?branch_id=:id&from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&limit=25&payment_status=all` | List paginated bills for one branch and date range | Protected |
 | GET | `/api/production-days/sales/:saleId?branch_id=:id` | Get bill details for one branch | Protected |
 | POST | `/api/production-days/sales` | Complete a POS bill for active daily menu items | Admin/Manager/Employee/Cashier |
-| POST | `/api/production-days/close` | Close the day from POS sales and unsold counts, deduct recipe ingredients, and calculate costs | Admin/Manager |
+| POST | `/api/production-days/close` | Close the day from POS sales and unsold counts, deduct branch-specific recipe ingredient quantities/costs, and calculate production costs | Admin/Manager |
 | POST | `/api/production-records` | Create production record | Admin/Manager |
 | GET | `/api/expenses?branch_id=:id` | List expenses for the selected branch | Protected |
 | POST | `/api/expenses` | Create expense | Admin/Manager |
 | GET | `/api/cash-drawers?branch_id=:id` | List cash drawers for the selected branch | Protected |
 | POST | `/api/cash-drawers/open` | Open cash drawer | Admin/Manager/Employee |
+
+### Stock-item branch assignment contract
+
+Create and update requests may provide `branch_ids: ["12", "18"]`. IDs must be unique, active, and authorized for the signed-in user. Create also accepts legacy `branch_id`; if `branch_ids` is absent, that branch becomes the sole assignment. If both are supplied, `branch_id` must be included in `branch_ids`. On create, legacy `available_balance` and `average_unit_cost` initialize only the `branch_id` (or first `branch_ids` entry); other branches start at zero. `reorder_level` remains shared item metadata.
+
+On update, `branch_ids` replaces the assignment set; omitting it leaves assignments unchanged. `branch_id` selects the branch context for `available_balance` and `average_unit_cost` updates and must be an authorized active assignment. If omitted, the API derives the item's primary branch when authorized/assigned, otherwise the first authorized assigned branch. A branch assignment with a positive balance cannot be removed. Changing `branch_id` alone does not move an assignment.
+
+For reads, `?branch_id=:id` selects the branch-specific state and filters to items assigned there. Without it, state is derived from the primary branch when visible, otherwise the first visible assigned branch. Responses include `branch_id` (selected state context), `primary_branch_id` (legacy primary), `branch_ids`, and `branches: [{ id, name, code, status, available_balance, average_unit_cost }]`; top-level `available_balance` and `average_unit_cost` match `branch_id`. `reorder_level` stays shared. Branch-scoped stock operations should send their selected `branch_id` where supported; the item must be actively assigned to that branch.
+
+`GET /api/branches` returns only active authorized branches; clients do not need to filter inactive branches. The current backend schema has no organization entity or organization key, so authorization presently uses active user-branch role assignments; a global Admin is treated as authorized for every active branch. Organization-level isolation cannot be guaranteed until organization membership is represented in the backend schema.

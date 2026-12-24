@@ -9,6 +9,7 @@ import { validate } from "../middlewares/validate.js";
 import { branchIdSchema, branchUpdateSchema } from "../validators/branches.js";
 import { recipeCreateBodySchema } from "../validators/recipes.js";
 import {
+  evaluateStockAlert,
   evaluatePlateAvailability,
   publishBusinessEvent,
   publishRecordAction,
@@ -19,6 +20,14 @@ import {
   UnitConversionError,
 } from "../utils/unitConversion.js";
 import { createInvoiceReference } from "../services/invoiceNumberService.js";
+import {
+  getAuthorizedBranchIds,
+  isStockItemAssignedToBranch,
+  requireAuthorizedBranch,
+  requireStockItemBranch,
+  getStockItemBranchState,
+  updateStockItemBranchState,
+} from "../services/stockItemBranches.js";
 
 const router = Router();
 router.use(authenticate);
@@ -116,7 +125,12 @@ router.get("/branches/next-code", requireRoles("Admin"), async (req, res, next) 
 
 router.get("/branches", async (req,res,next) => {
   try {
-    const [rows] = await sequelize.query("SELECT * FROM branches WHERE status='active' ORDER BY name");
+    const branchIds = await getAuthorizedBranchIds(req.user);
+    if (!branchIds.length) return success(res,HTTP_STATUS.OK,"Branches retrieved.",[]);
+    const [rows] = await sequelize.query(
+      "SELECT * FROM branches WHERE status='active' AND id IN (:branchIds) ORDER BY name",
+      { replacements: { branchIds } },
+    );
     return success(res,HTTP_STATUS.OK,"Branches retrieved.",rows);
   } catch(error){ return next(error); }
 });
@@ -217,8 +231,15 @@ router.get("/recipes", async (req,res,next) => {
     if (!["active", "archived", "all"].includes(status)) {
       throw Object.assign(new Error("status must be active, archived, or all."), { status: HTTP_STATUS.BAD_REQUEST });
     }
+    const branchIds = await getAuthorizedBranchIds(req.user);
+    if (!branchIds.length) return success(res,HTTP_STATUS.OK,"Recipes retrieved.",[]);
+    const branchId = req.query.branch_id === undefined
+      ? branchIds[0]
+      : await requireAuthorizedBranch(req.user, req.query.branch_id);
     const archiveCondition = status === "all" ? "" : "AND r.is_archived = :isArchived";
-    const replacements = status === "all" ? {} : { isArchived: status === "archived" };
+    const replacements = status === "all"
+      ? { branchId }
+      : { isArchived: status === "archived", branchId };
     const rows = await sequelize.query(
       `SELECT
          r.id AS recipe_id,
@@ -257,9 +278,9 @@ router.get("/recipes", async (req,res,next) => {
          si.category_id AS stock_item_category_id,
          sc.name AS stock_item_category,
          stock_unit.code AS stock_item_unit_code,
-         si.available_balance AS stock_item_available_balance,
+         stock_branch_state.available_balance AS stock_item_available_balance,
          si.reorder_level AS stock_item_reorder_level,
-         si.average_unit_cost AS stock_item_average_unit_cost,
+         stock_branch_state.average_unit_cost AS stock_item_average_unit_cost,
          si.is_active AS stock_item_is_active,
          si.created_at AS stock_item_created_at,
          si.updated_at AS stock_item_updated_at
@@ -272,9 +293,30 @@ router.get("/recipes", async (req,res,next) => {
        LEFT JOIN recipe_ingredients ri ON ri.recipe_version_id = rv.id
        LEFT JOIN units ingredient_unit ON ingredient_unit.id = ri.unit_id
        LEFT JOIN stock_items si ON si.id = ri.stock_item_id
+       LEFT JOIN stock_item_branches stock_branch_state
+         ON stock_branch_state.stock_item_id = si.id
+        AND stock_branch_state.branch_id = :branchId
+        AND stock_branch_state.is_active = true
        LEFT JOIN categories sc ON sc.id = si.category_id
        LEFT JOIN units stock_unit ON stock_unit.id = si.base_unit_id
-       WHERE 1 = 1 ${archiveCondition}
+       WHERE (r.branch_id = :branchId OR
+         (r.branch_id IS NULL AND (mi.branch_id = :branchId OR mi.branch_id IS NULL)))
+       AND (
+         si.id IS NULL OR stock_branch_state.stock_item_id IS NOT NULL
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM recipe_versions checked_rv
+           JOIN recipe_ingredients checked_ri ON checked_ri.recipe_version_id = checked_rv.id
+          WHERE checked_rv.recipe_id = r.id
+            AND NOT EXISTS (
+              SELECT 1 FROM stock_item_branches checked_sib
+              WHERE checked_sib.stock_item_id = checked_ri.stock_item_id
+                AND checked_sib.is_active = true
+                AND checked_sib.branch_id = :branchId
+            )
+       )
+       ${archiveCondition}
        ORDER BY r.name, rv.version DESC, ri.id`,
       { replacements, type: QueryTypes.SELECT },
     );
@@ -287,6 +329,7 @@ router.get("/recipes", async (req,res,next) => {
           name: row.recipe_name,
           current_version: row.current_version,
           is_archived: row.is_archived,
+          branch_id: String(branchId),
           menu_item: {
             id: String(row.menu_item_id),
             branch_id: row.menu_item_branch_id == null ? null : String(row.menu_item_branch_id),
@@ -332,6 +375,7 @@ router.get("/recipes", async (req,res,next) => {
         preparation_notes: row.ingredient_preparation_notes,
         stock_item: {
           id: String(row.stock_item_id),
+          branch_id: branchId,
           name: row.stock_item_name,
           sku: row.stock_item_sku,
           image_url: row.stock_item_image_url,
@@ -375,6 +419,7 @@ router.post("/recipes", requireRoles("Admin","Manager"), validate(recipeCreateBo
       throw Object.assign(new Error("The recipe branch must match the menu item's branch."), { status: HTTP_STATUS.BAD_REQUEST });
     }
     const branchId = body.branch_id ?? menuItem.branch_id ?? null;
+    if (branchId != null) await requireAuthorizedBranch(req.user, branchId, transaction);
 
     const existingRecipes = await sequelize.query(
       "SELECT id FROM recipes WHERE menu_item_id = :menuItemId LIMIT 1",
@@ -419,8 +464,15 @@ router.post("/recipes", requireRoles("Admin","Manager"), validate(recipeCreateBo
       if (!stockItem || !stockItem.is_active || stockItem.base_unit_id == null) {
         throw Object.assign(new Error("Each recipe ingredient must reference an active stock item with a base unit."), { status: HTTP_STATUS.BAD_REQUEST });
       }
-      if (branchId != null && String(stockItem.branch_id) !== String(branchId)) {
-        throw Object.assign(new Error("Recipe ingredients must belong to the recipe branch."), { status: HTTP_STATUS.BAD_REQUEST });
+      if (branchId != null) {
+        await requireStockItemBranch(stockItem.id, branchId, transaction);
+      } else {
+        const authorizedBranchIds = await getAuthorizedBranchIds(req.user, transaction);
+        const matchingBranches = await Promise.all(authorizedBranchIds.map((id) =>
+          isStockItemAssignedToBranch(stockItem.id, id, transaction)));
+        if (!matchingBranches.some(Boolean)) {
+          throw Object.assign(new Error("Recipe ingredients must be assigned to an active branch authorized for your account."), { status: HTTP_STATUS.FORBIDDEN });
+        }
       }
 
       const ingredientUnit = await findActiveUnit(ingredient.unit, transaction);
@@ -1124,6 +1176,7 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
     if (!positiveId(branchId) || !isDateKey(businessDate) || !Array.isArray(unsoldItems)) {
       throw Object.assign(new Error("A valid branch_id, business_date and unsold_items list are required."), { status: HTTP_STATUS.BAD_REQUEST });
     }
+    await requireAuthorizedBranch(req.user, branchId, transaction);
     const days = await sequelize.query(
       "SELECT * FROM production_days WHERE branch_id = :branch AND business_date = :date FOR UPDATE",
       { replacements: { branch: branchId, date: businessDate }, type: QueryTypes.SELECT, transaction },
@@ -1163,6 +1216,7 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
     );
     const soldByMenu = new Map(soldRows.map((row) => [String(row.menu_item_id), Number(row.quantity)]));
     const closingItems = [];
+    const stockAlertStates = new Map();
 
     for (const menuItemId of activeMenuItemIds) {
       const soldPlates = soldByMenu.get(menuItemId) ?? 0;
@@ -1178,22 +1232,31 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
                 rv.base_unit_id, base_unit.code AS base_unit_code,
                 rv.expected_yield, rv.wastage_percent AS recipe_wastage_percent,
                 ri.stock_item_id, ri.quantity_base, ri.wastage_percent AS ingredient_wastage_percent,
-                ri.preparation_notes, si.name AS stock_item_name, si.available_balance,
-                si.average_unit_cost, si.base_unit_id AS stock_unit_id,
-                stock_unit.code AS stock_unit_code
+                ri.preparation_notes, si.name AS stock_item_name,
+                stock_branch_state.available_balance,
+                stock_branch_state.average_unit_cost, si.base_unit_id AS stock_unit_id,
+                si.reorder_level AS stock_item_reorder_level,
+                stock_unit.code AS stock_unit_code,
+                si.is_active AS stock_item_is_active,
+                stock_branch_state.is_active AS stock_item_assigned
            FROM recipes r
            JOIN recipe_versions rv ON rv.recipe_id = r.id AND rv.version = r.current_version
            JOIN units base_unit ON base_unit.id = rv.base_unit_id
            JOIN recipe_ingredients ri ON ri.recipe_version_id = rv.id
            JOIN stock_items si ON si.id = ri.stock_item_id
+           LEFT JOIN stock_item_branches stock_branch_state
+             ON stock_branch_state.stock_item_id = si.id
+            AND stock_branch_state.branch_id = :branch
            JOIN units stock_unit ON stock_unit.id = si.base_unit_id
           WHERE r.menu_item_id = :menuItem AND r.is_archived = false
-            AND si.is_active = true
           ORDER BY ri.id`,
-        { replacements: { menuItem: menuItemId }, type: QueryTypes.SELECT, transaction },
+        { replacements: { menuItem: menuItemId, branch: branchId }, type: QueryTypes.SELECT, transaction },
       );
       if (recipes.length === 0) {
         throw Object.assign(new Error(`An active recipe with ingredients is required for menu item ${menuItemId}.`), { status: HTTP_STATUS.CONFLICT });
+      }
+      if (recipes.some((ingredient) => !ingredient.stock_item_assigned || !ingredient.stock_item_is_active)) {
+        throw Object.assign(new Error("Every recipe ingredient must be active and assigned to the production branch."), { status: HTTP_STATUS.CONFLICT });
       }
       const recipe = recipes[0];
       const expectedYield = Number(recipe.expected_yield);
@@ -1241,13 +1304,19 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
 
       for (const ingredient of recipes) {
         const stockRows = await sequelize.query(
-          "SELECT available_balance, average_unit_cost FROM stock_items WHERE id = :id AND is_active = true FOR UPDATE",
-          { replacements: { id: ingredient.stock_item_id }, type: QueryTypes.SELECT, transaction },
+          `SELECT sib.available_balance, sib.average_unit_cost
+             FROM stock_item_branches sib
+             JOIN stock_items si ON si.id = sib.stock_item_id
+            WHERE sib.stock_item_id = :id AND sib.branch_id = :branch
+              AND sib.is_active = true AND si.is_active = true
+            FOR UPDATE OF sib, si`,
+          { replacements: { id: ingredient.stock_item_id, branch: branchId }, type: QueryTypes.SELECT, transaction },
         );
         const stock = stockRows[0];
         if (!stock) {
           throw Object.assign(new Error(`Stock item ${ingredient.stock_item_name} is no longer active.`), { status: HTTP_STATUS.CONFLICT });
         }
+        await requireStockItemBranch(ingredient.stock_item_id, branchId, transaction);
         const theoreticalQuantity = Number(ingredient.quantity_base) * batchScale;
         const recipeWastageQuantity = theoreticalQuantity / (1 - recipeWastageRate) - theoreticalQuantity;
         const quantityAfterRecipeWastage = theoreticalQuantity + recipeWastageQuantity;
@@ -1260,16 +1329,15 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
         const unitCost = Number(stock.average_unit_cost);
         const ingredientCost = Number((quantityDeducted * unitCost).toFixed(2));
         const ingredientWasteCost = Number((totalWastageQuantity * unitCost).toFixed(2));
-        const [balanceRows] = await sequelize.query(
-          `UPDATE stock_items
-              SET available_balance = available_balance - :quantity, updated_at = now()
-            WHERE id = :id AND available_balance >= :quantity
-            RETURNING available_balance`,
-          { replacements: { quantity: quantityDeducted, id: ingredient.stock_item_id }, transaction },
-        );
-        if (!balanceRows[0]) {
+        if (Number(stock.available_balance) < quantityDeducted) {
           throw Object.assign(new Error(`Insufficient ${ingredient.stock_unit_code} stock for ${ingredient.stock_item_name} while closing production.`), { status: HTTP_STATUS.CONFLICT });
         }
+        const updatedState = await updateStockItemBranchState(
+          ingredient.stock_item_id,
+          branchId,
+          { available_balance: Number(stock.available_balance) - quantityDeducted },
+          transaction,
+        );
         await sequelize.query(
           `INSERT INTO stock_movements(
              branch_id,stock_item_id,production_record_id,movement_type,quantity_delta,
@@ -1302,8 +1370,16 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
           unit: ingredient.stock_unit_code,
           unitCost,
           totalCost: ingredientCost,
-          balanceAfter: Number(balanceRows[0].available_balance),
+          balanceAfter: Number(updatedState.available_balance),
           preparationNotes: ingredient.preparation_notes,
+        });
+        stockAlertStates.set(String(ingredient.stock_item_id), {
+          name: ingredient.stock_item_name,
+          branch_id: branchId,
+          available_balance: updatedState.available_balance,
+          average_unit_cost: updatedState.average_unit_cost,
+          reorder_level: ingredient.stock_item_reorder_level,
+          is_active: ingredient.stock_item_is_active,
         });
       }
 
@@ -1348,6 +1424,9 @@ router.post("/production-days/close", requireRoles("Admin","Manager"), async (re
       { replacements: { snapshot: JSON.stringify(closingSnapshot), user: req.user.id, id: day.id }, transaction },
     );
     await transaction.commit();
+    for (const [stockItemId, stockState] of stockAlertStates) {
+      await evaluateStockAlert({ id: stockItemId, ...stockState }, req.user);
+    }
     return success(res, HTTP_STATUS.OK, "Production day closed and ingredient stock reconciled.", closingSnapshot);
   } catch(error){
     if (!transaction.finished) await transaction.rollback();

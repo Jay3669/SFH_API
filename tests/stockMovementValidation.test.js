@@ -8,7 +8,14 @@ test("stock receipts require a positive quantity, total cost, and reason", () =>
     quantity: 2,
     total_cost: 12.5,
     reason: "Supplier delivery",
+    branch_id: "7",
   }).success, true);
+  assert.equal(stockMovementBodySchema.safeParse({
+    type: "out",
+    quantity: 1,
+    reason: "Kitchen issue",
+    branch_id: "0",
+  }).success, false);
   assert.equal(stockMovementBodySchema.safeParse({
     type: "in",
     quantity: 0,

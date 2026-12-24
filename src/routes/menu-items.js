@@ -8,6 +8,7 @@ import { HTTP_STATUS } from "../config/httpStatus.js";
 import { success } from "../utils/response.js";
 import { sequelize } from "../config/database.js";
 import { menuItemGroupBodySchema } from "../validators/menuItems.js";
+import { requireAuthorizedBranch, requireStockItemBranch } from "../services/stockItemBranches.js";
 
 const router = Router();
 const allowedFields = ["branch_id","category_id","parent_id","name","description","sku","price","tax_percent","is_active","metadata"];
@@ -59,6 +60,7 @@ router.post("/createMenuItem", authenticate, requireRoles("Admin","Manager"), va
     if (!category) {
       throw Object.assign(new Error("Active menu category not found."), { status: HTTP_STATUS.NOT_FOUND });
     }
+    if (branch_id != null) await requireAuthorizedBranch(req.user, branch_id, transaction);
 
     const stockItemIds = variants
       .filter((variant) => variant.fulfillment_type === "stock")
@@ -69,8 +71,10 @@ router.post("/createMenuItem", authenticate, requireRoles("Admin","Manager"), va
       if (!stockItem || !stockItem.is_active) {
         throw Object.assign(new Error("An active stock item is required for each stock-backed menu item or variant."), { status: HTTP_STATUS.BAD_REQUEST });
       }
-      if (branch_id != null && String(stockItem.branch_id) !== String(branch_id)) {
-        throw Object.assign(new Error("Stock-backed menu items and variants must use stock from the selected branch."), { status: HTTP_STATUS.BAD_REQUEST });
+      if (branch_id != null) {
+        await requireStockItemBranch(stockItem.id, branch_id, transaction);
+      } else {
+        throw Object.assign(new Error("A branch is required when a menu item uses stock."), { status: HTTP_STATUS.BAD_REQUEST });
       }
     }
 

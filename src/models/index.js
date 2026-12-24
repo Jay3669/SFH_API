@@ -64,6 +64,13 @@ export const StockItem = entity("stock_items", {
   average_unit_cost: { type: DataTypes.DECIMAL(14,4), defaultValue: 0 },
   is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
 });
+export const StockItemBranch = entity("stock_item_branches", {
+  stock_item_id: { type: DataTypes.BIGINT, primaryKey: true },
+  branch_id: { type: DataTypes.BIGINT, primaryKey: true },
+  is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
+  available_balance: { type: DataTypes.DECIMAL(14,3), defaultValue: 0 },
+  average_unit_cost: { type: DataTypes.DECIMAL(14,4), defaultValue: 0 },
+});
 export const Supplier = entity("suppliers", {
   id: { type: DataTypes.BIGINT, primaryKey: true, autoIncrement: true },
   branch_id: DataTypes.BIGINT,
@@ -149,5 +156,18 @@ export const Notification = entity("notifications", {
   last_hourly_reminder_at: DataTypes.DATE,
   expires_at: DataTypes.DATE,
 }, { timestamps: false });
+
+StockItem.belongsToMany(Branch, {
+  through: StockItemBranch,
+  as: "branches",
+  foreignKey: "stock_item_id",
+  otherKey: "branch_id",
+});
+Branch.belongsToMany(StockItem, {
+  through: StockItemBranch,
+  as: "stock_items",
+  foreignKey: "branch_id",
+  otherKey: "stock_item_id",
+});
 
 export { User };
