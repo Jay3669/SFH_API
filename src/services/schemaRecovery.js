@@ -65,6 +65,15 @@ export async function recoverMissingApplicationTables() {
   const missingTables = [...APPLICATION_TABLE_SET].filter((name) => !existingTables.includes(name));
   if (!missingTables.length) return;
 
+  const missingStockTables = missingTables.filter((name) =>
+    name === "stock_items" || name === "stock_item_branches");
+  if (missingStockTables.length) {
+    throw new Error(
+      `Cannot automatically recreate stock table(s) ${missingStockTables.join(", ")}. ` +
+      "Restore them from a database backup before starting the API.",
+    );
+  }
+
   const nonLedgerTables = existingTables.filter((name) => name !== "schema_migrations");
   if (!existingTables.includes("schema_migrations") && !nonLedgerTables.length) {
     throw new Error("Database schema is not initialized. Run `npm run db:migrate` before starting the server.");

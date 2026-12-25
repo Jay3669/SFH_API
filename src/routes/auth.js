@@ -3,10 +3,13 @@ import { validate } from "../middlewares/validate.js";
 import { authenticate, requireRoles } from "../middlewares/auth.js";
 import { loginSchema, registerSchema } from "../validators/auth.js";
 import { login, register, logout, forgotPassword, getUsers, getUser, updateUser } from "../controllers/auth.js";
+import { customerRegistrationSchema } from "../validators/customerOrdering.js";
+import { registerCustomer } from "../controllers/customerAuth.js";
 
 const router = Router();
 router.post("/login", validate(loginSchema), login);
 router.post("/register", validate(registerSchema), register);
+router.post("/customer/register", validate(customerRegistrationSchema), registerCustomer);
 router.post("/logout", authenticate, logout);
 router.post("/forgot-password", forgotPassword);
 router.get("/getAllUsers", authenticate, requireRoles("Admin","Manager"), getUsers);

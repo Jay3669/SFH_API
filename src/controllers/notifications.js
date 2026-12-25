@@ -45,6 +45,9 @@ export async function listNotifications(req, res, next) {
     const [result, unreadCount] = await Promise.all([
       Notification.findAndCountAll({
         where,
+        ...(req.user.role === "Customer" ? {
+          attributes: ["id", "type", "title", "body", "data", "severity", "is_read", "read_at", "created_at"],
+        } : {}),
         order: [["created_at","DESC"]],
         limit,
         offset: (page - 1) * limit,

@@ -133,6 +133,13 @@ export const Order = entity("orders", {
   request_hash: { type: DataTypes.STRING(64), allowNull: false },
   served_by: DataTypes.BIGINT,
   created_by: { type: DataTypes.BIGINT, allowNull: false },
+  customer_user_id: DataTypes.BIGINT,
+  fulfillment_type: DataTypes.STRING(16),
+  payment_status: DataTypes.STRING(32),
+  payment_method: DataTypes.STRING(32),
+  delivery_charge: { type: DataTypes.DECIMAL(14,2), defaultValue: 0 },
+  delivery_address_snapshot: { type: DataTypes.JSONB, defaultValue: {} },
+  payment_details: { type: DataTypes.JSONB, defaultValue: {} },
   completed_at: DataTypes.DATE,
   cancelled_at: DataTypes.DATE,
 });

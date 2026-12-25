@@ -7,22 +7,23 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/health` | Service health | Public |
 | POST | `/api/auth/login` | Login with email/phone and password | Public |
 | POST | `/api/auth/register` | Register user account | Public |
+| POST | `/api/auth/customer/register` | Register a customer account and return a customer access token | Public |
 | POST | `/api/auth/logout` | Logout | Protected |
 | POST | `/api/auth/forgot-password` | Request password reset | Public |
 | GET | `/api/auth/getAllUsers` | List/search users | Admin/Manager |
 | GET | `/api/auth/getUserById/:id` | Get user | Admin/Manager |
 | PUT | `/api/auth/updateUser/:id` | Update user | Admin/Manager |
 | PUT | `/api/auth/updateRole/:id` | Update user role | Admin |
-| GET | `/api/categories/getAllCategories?category_type=stock` | List shared stock, menu, or expense categories by type | Public |
+| GET | `/api/categories/getAllCategories?category_type=stock` | List shared stock, menu, or expense categories by type | Admin/Manager/Employee/Cashier |
 | POST | `/api/categories/createCategory` | Create a shared category (`category_type` and optional `image_url`) | Admin/Manager |
 | PUT | `/api/categories/updateCategory/:id` | Update category details, including optional `image_url` | Admin/Manager |
 | DELETE | `/api/categories/deleteCategory/:id` | Deactivate category | Admin |
-| GET | `/api/menu-categories/getAllMenuCategories` | List menu categories | Public |
+| GET | `/api/menu-categories/getAllMenuCategories` | List menu categories | Admin/Manager/Employee/Cashier |
 | POST | `/api/menu-categories/createMenuCategory` | Create menu category | Admin/Manager |
 | PUT | `/api/menu-categories/updateMenuCategory/:id` | Update menu category | Admin/Manager |
 | DELETE | `/api/menu-categories/deleteMenuCategory/:id` | Deactivate menu category | Admin |
-| GET | `/api/menu-items/getAllMenuItems` | List menu items | Public |
-| GET | `/api/menu-items/getMenuItemById/:id` | Get menu item | Public |
+| GET | `/api/menu-items/getAllMenuItems` | List menu items | Admin/Manager/Employee/Cashier |
+| GET | `/api/menu-items/getMenuItemById/:id` | Get menu item | Admin/Manager/Employee/Cashier |
 | POST | `/api/menu-items/createMenuItem` | Create a menu item with optional variants | Admin/Manager |
 | PUT | `/api/menu-items/updateMenuItem/:id` | Update menu item | Admin/Manager |
 | DELETE | `/api/menu-items/deleteMenuItem/:id` | Deactivate menu item | Admin |
@@ -55,6 +56,22 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | POST | `/api/notifications/subscribe` | Subscribe device | Protected |
 | GET | `/api/notifications` | List notifications | Protected |
 | PATCH | `/api/notifications/:id/read` | Mark notification read | Protected |
+| GET | `/api/customer/config` | Get sanitized customer ordering and payment configuration (no branch details) | Public |
+| GET | `/api/customer/menu` | Get available customer menu items without branch identifiers | Public |
+| GET | `/api/customer/profile` | Get the signed-in customer's profile | Customer |
+| PUT | `/api/customer/profile` | Update the signed-in customer's profile | Customer |
+| GET | `/api/customer/addresses` | List the signed-in customer's saved addresses | Customer |
+| POST | `/api/customer/addresses` | Save a delivery address | Customer |
+| PUT | `/api/customer/addresses/:id` | Update an owned delivery address | Customer |
+| DELETE | `/api/customer/addresses/:id` | Delete an owned delivery address | Customer |
+| GET | `/api/customer/orders` | List the signed-in customer's orders | Customer |
+| GET | `/api/customer/orders/:id` | Get an owned customer order | Customer |
+| POST | `/api/customer/orders` | Create an order with server-calculated pricing and internal branch routing | Customer |
+| POST | `/api/customer/orders/:id/payment-proof` | Submit or resubmit a UPI payment screenshot for an owned order | Customer |
+| POST | `/api/customer/orders/:id/cancel` | Cancel an unpaid pending order (not one with payment awaiting verification) | Customer |
+| GET | `/api/customer-admin/orders` | List customer orders for authorized branches | Admin/Manager |
+| GET | `/api/customer-admin/orders/:id/payment-proof` | View the latest payment proof for an authorized order | Admin/Manager |
+| PATCH | `/api/customer-admin/orders/:id` | Update order or payment status and record an audit entry | Admin/Manager |
 | GET | `/orders/active?branch_id=:id` | List active orders for the selected branch | Protected |
 | GET | `/orders/history?branch_id=:id` | List order history for the selected branch | Protected |
 | POST | `/orders` | Create order | Admin/Manager/Employee |
@@ -89,6 +106,7 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | POST | `/api/cash-drawers/open` | Open cash drawer | Admin/Manager/Employee |
 
 Category names are unique case-insensitively within their branch and `category_type`, so a stock category and a menu category may share a name.
+Stock category creation requires an active branch authorized for the signed-in Admin or Manager; invalid or unauthorized branch IDs are rejected before database insertion.
 Menu categories are global and shared across branches; menu items remain branch-specific.
 
 ### Stock-item branch assignment contract

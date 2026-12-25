@@ -22,6 +22,19 @@ router.patch("/:id/read", authenticate, async (req, res, next) => {
     const notification = await Notification.findOne({ where: { id: req.params.id, recipient_user_id: req.user.id } });
     if (!notification) return failure(res, HTTP_STATUS.NOT_FOUND, "Notification not found.");
     await notification.update({ is_read: true, read_at: new Date() });
+    if (req.user.role === "Customer") {
+      return success(res, HTTP_STATUS.OK, "Notification marked as read.", {
+        id: String(notification.id),
+        type: notification.type,
+        title: notification.title,
+        body: notification.body,
+        data: notification.data,
+        severity: notification.severity,
+        is_read: notification.is_read,
+        read_at: notification.read_at,
+        created_at: notification.created_at,
+      });
+    }
     return success(res, HTTP_STATUS.OK, "Notification marked as read.", notification);
   } catch (error) { return next(error); }
 });

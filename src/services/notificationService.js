@@ -411,6 +411,45 @@ export async function publishBusinessEvent(event) {
   }
 }
 
+export async function publishCustomerOrderNotification({
+  userId,
+  branchId,
+  orderId,
+  orderNumber,
+  orderStatus,
+  paymentStatus,
+}) {
+  try {
+    const notification = await Notification.create({
+      branch_id: branchId,
+      recipient_user_id: userId,
+      created_at: new Date(),
+      type: "customer_order_status",
+      title: `Order ${orderNumber} updated`,
+      body: `Your order is ${String(orderStatus).toLowerCase().replaceAll("_", " ")}.`,
+      data: {
+        order_id: String(orderId),
+        order_status: orderStatus,
+        payment_status: paymentStatus,
+        action_url: `/customer/orders/${encodeURIComponent(String(orderId))}`,
+      },
+      severity: "info",
+      dedupe_key: hashKey(`customer-order:${orderId}:${orderStatus}:${paymentStatus}:${Date.now()}`),
+      push_delivery_state: "pending",
+    });
+    void deliverPush(notification).catch((error) => {
+      logNotificationFailure(`customer order notification delivery failed for ${notification.id}`, error);
+      void markPushState(notification.id, "failed").catch((updateError) => {
+        logNotificationFailure(`could not record customer notification failure for ${notification.id}`, updateError);
+      });
+    });
+    return notification;
+  } catch (error) {
+    logNotificationFailure(`could not publish customer order update for ${orderId}`, error);
+    return null;
+  }
+}
+
 export async function publishRecordAction({
   req,
   module,

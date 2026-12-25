@@ -1,0 +1,143 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  customerAddressSchema,
+  customerOrderSchema,
+  customerOrderingSettingsSchema,
+  customerRegistrationSchema,
+} from "../src/validators/customerOrdering.js";
+import { distanceInKm, publicCustomerConfig } from "../src/services/customerOrdering.js";
+
+const baseSettings = {
+  enabled: true,
+  pickupEnabled: true,
+  deliveryEnabled: true,
+  taxRate: 5,
+  discountPercent: 10,
+  minimumOrder: 100,
+  deliveryCharge: 20,
+  deliveryRadiusKm: 8,
+  paymentMethods: {
+    payAtRestaurant: true,
+    cashOnDelivery: true,
+    upi: true,
+  },
+  upi: { id: "surya@upi", qrImageUrl: "", instructions: "Pay and submit your reference." },
+  branches: [{
+    branchId: "1",
+    priority: 1,
+    latitude: 17.4,
+    longitude: 78.4,
+    pickupEnabled: true,
+    deliveryEnabled: true,
+    maxOpenOrders: 20,
+  }],
+};
+
+test("customer registration requires at least one contact method and cannot choose a role", () => {
+  assert.equal(customerRegistrationSchema.safeParse({
+    first_name: "Surya",
+    email: "customer@example.com",
+    password: "goodpassword",
+  }).success, true);
+  assert.equal(customerRegistrationSchema.safeParse({
+    first_name: "Surya",
+    password: "goodpassword",
+  }).success, false);
+  const roleAttempt = customerRegistrationSchema.safeParse({
+    first_name: "Surya",
+    email: "customer@example.com",
+    password: "goodpassword",
+    role: "Admin",
+  });
+  assert.equal(roleAttempt.success, true);
+  assert.equal("role" in roleAttempt.data, false);
+});
+
+test("customer orders enforce fulfillment-specific payment rules", () => {
+  const base = {
+    paymentMethod: "upi",
+    items: [{ menuItemId: "12", quantity: 2 }],
+    idempotencyKey: "checkout-unique-0001",
+  };
+  assert.equal(customerOrderSchema.safeParse({ ...base, fulfillmentType: "pickup" }).success, true);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "delivery",
+    paymentMethod: "cash_on_delivery",
+    addressId: "8",
+  }).success, true);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "delivery",
+  }).success, false);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "pickup",
+    paymentMethod: "cash_on_delivery",
+  }).success, false);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "pickup",
+    items: [
+      { menuItemId: "12", quantity: 2 },
+      { menuItemId: 12, quantity: 1 },
+    ],
+  }).success, false);
+});
+
+test("delivery addresses require coordinates within geographic bounds", () => {
+  assert.equal(customerAddressSchema.safeParse({
+    label: "Home",
+    recipient_name: "Customer",
+    phone_number: "9876543210",
+    address_line_1: "1 Main Road",
+    city: "Hyderabad",
+    state: "Telangana",
+    postal_code: "500001",
+    latitude: 17.4,
+    longitude: 78.4,
+  }).success, true);
+  assert.equal(customerAddressSchema.safeParse({
+    label: "Home",
+    recipient_name: "Customer",
+    phone_number: "9876543210",
+    address_line_1: "1 Main Road",
+    city: "Hyderabad",
+    state: "Telangana",
+    postal_code: "500001",
+    latitude: 100,
+    longitude: 78.4,
+  }).success, false);
+});
+
+test("customer ordering settings require configured UPI and branch routing", () => {
+  assert.equal(customerOrderingSettingsSchema.safeParse(baseSettings).success, true);
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    paymentMethods: { ...baseSettings.paymentMethods, upi: false },
+    upi: { id: "", qrImageUrl: "", instructions: "" },
+  }).success, true);
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    upi: { id: "", qrImageUrl: "", instructions: "" },
+  }).success, false);
+});
+
+test("public customer configuration omits branch routing and hides incomplete UPI details", () => {
+  const config = publicCustomerConfig({
+    ...baseSettings,
+    paymentMethods: { ...baseSettings.paymentMethods, upi: false },
+  });
+  assert.equal("branches" in config, false);
+  assert.equal("branchId" in config, false);
+  assert.equal(config.upi, null);
+});
+
+test("branch distance uses great-circle distance in kilometers", () => {
+  const distance = distanceInKm(
+    { latitude: 17.385, longitude: 78.4867 },
+    { latitude: 17.385, longitude: 78.4867 },
+  );
+  assert.equal(distance, 0);
+});

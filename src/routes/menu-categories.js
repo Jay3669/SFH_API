@@ -32,7 +32,7 @@ const base = createCrudController(Category, "Menu category", allowedFields, allo
     actionUrl: "/admin/production",
   }),
 });
-router.get("/getAllMenuCategories", async (req, res, next) => {
+router.get("/getAllMenuCategories", authenticate, requireRoles("Admin","Manager","Employee","Cashier"), async (req, res, next) => {
   req.query.category_type = "menu";
   return base.list(req, res, next);
 });

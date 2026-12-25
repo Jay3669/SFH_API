@@ -35,8 +35,8 @@ const crud = createCrudController(MenuItem, "Menu item", allowedFields, allowedF
     actionUrl: "/admin/production",
   }),
 });
-router.get("/getAllMenuItems", crud.list);
-router.get("/getMenuItemById/:id", crud.getById);
+router.get("/getAllMenuItems", authenticate, requireRoles("Admin","Manager","Employee","Cashier"), crud.list);
+router.get("/getMenuItemById/:id", authenticate, requireRoles("Admin","Manager","Employee","Cashier"), crud.getById);
 router.post("/createMenuItem", authenticate, requireRoles("Admin","Manager"), validate(menuItemGroupBodySchema), async (req, res, next) => {
   const transaction = await sequelize.transaction();
   try {
@@ -176,8 +176,8 @@ router.post("/createMenuItem", authenticate, requireRoles("Admin","Manager"), va
 });
 router.put("/updateMenuItem/:id", authenticate, requireRoles("Admin","Manager"), crud.update);
 router.delete("/deleteMenuItem/:id", authenticate, requireRoles("Admin"), crud.remove);
-router.get("/", crud.list);
-router.get("/:id", crud.getById);
+router.get("/", authenticate, requireRoles("Admin","Manager","Employee","Cashier"), crud.list);
+router.get("/:id", authenticate, requireRoles("Admin","Manager","Employee","Cashier"), crud.getById);
 router.post("/", authenticate, requireRoles("Admin","Manager"), crud.create);
 router.put("/:id", authenticate, requireRoles("Admin","Manager"), crud.update);
 router.delete("/:id", authenticate, requireRoles("Admin"), crud.remove);

@@ -13,7 +13,7 @@ import {
 const router = Router();
 router.use(authenticate);
 
-router.get("/active", async (req, res, next) => {
+router.get("/active", requireRoles("Admin","Manager","Employee","Cashier"), async (req, res, next) => {
   try {
     const branchId = req.query.branch_id;
     if (!/^[1-9]\d*$/.test(String(branchId ?? ""))) throw Object.assign(new Error("A valid branch_id is required."), { status: HTTP_STATUS.BAD_REQUEST });
@@ -21,7 +21,7 @@ router.get("/active", async (req, res, next) => {
     return success(res, HTTP_STATUS.OK, "Active orders retrieved.", { orders: rows, rows });
   } catch (error) { return next(error); }
 });
-router.get("/history", async (req, res, next) => {
+router.get("/history", requireRoles("Admin","Manager","Employee","Cashier"), async (req, res, next) => {
   try {
     const branchId = req.query.branch_id;
     if (!/^[1-9]\d*$/.test(String(branchId ?? ""))) throw Object.assign(new Error("A valid branch_id is required."), { status: HTTP_STATUS.BAD_REQUEST });

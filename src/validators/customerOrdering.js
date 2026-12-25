@@ -1,0 +1,150 @@
+import { z } from "zod";
+
+const idValue = z.union([
+  z.string().trim().regex(/^[1-9]\d*$/),
+  z.number().int().positive(),
+]);
+
+export const customerRegistrationSchema = z.object({
+  first_name: z.string().trim().min(1).max(80),
+  last_name: z.string().trim().max(80).nullable().optional(),
+  email: z.string().trim().email().max(255).optional(),
+  phone_number: z.string().trim().min(7).max(24).optional(),
+  password: z.string().min(8).max(128),
+}).refine((body) => body.email || body.phone_number, {
+  message: "An email address or phone number is required.",
+});
+
+export const customerProfileSchema = z.object({
+  first_name: z.string().trim().min(1).max(80),
+  last_name: z.string().trim().max(80).nullable(),
+  email: z.string().trim().email().max(255).nullable(),
+  phone_number: z.string().trim().min(7).max(24).nullable(),
+});
+
+export const customerAddressSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  recipient_name: z.string().trim().min(1).max(160),
+  phone_number: z.string().trim().min(7).max(24),
+  address_line_1: z.string().trim().min(1).max(255),
+  address_line_2: z.string().trim().max(255).nullable().optional(),
+  city: z.string().trim().min(1).max(120),
+  state: z.string().trim().min(1).max(120),
+  postal_code: z.string().trim().min(3).max(16),
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  is_default: z.boolean().optional(),
+});
+
+export const customerOrderSchema = z.object({
+  fulfillmentType: z.enum(["pickup", "delivery"]),
+  paymentMethod: z.enum(["pay_at_restaurant", "cash_on_delivery", "upi"]),
+  addressId: idValue.optional(),
+  items: z.array(z.object({
+    menuItemId: idValue,
+    quantity: z.number().int().min(1).max(50),
+  })).min(1).max(50),
+  idempotencyKey: z.string().trim().min(8).max(120),
+}).superRefine((order, context) => {
+  const menuItemIds = new Set();
+  order.items.forEach((item, index) => {
+    const menuItemId = String(item.menuItemId);
+    if (menuItemIds.has(menuItemId)) {
+      context.addIssue({
+        code: "custom",
+        path: ["items", index, "menuItemId"],
+        message: "Each menu item can only appear once in an order.",
+      });
+    }
+    menuItemIds.add(menuItemId);
+  });
+  if (order.fulfillmentType === "delivery" && order.addressId == null) {
+    context.addIssue({ code: "custom", path: ["addressId"], message: "A delivery address is required." });
+  }
+  if (order.fulfillmentType === "pickup" && order.paymentMethod === "cash_on_delivery") {
+    context.addIssue({ code: "custom", path: ["paymentMethod"], message: "Cash on delivery is only available for delivery orders." });
+  }
+  if (order.fulfillmentType === "delivery" && order.paymentMethod === "pay_at_restaurant") {
+    context.addIssue({ code: "custom", path: ["paymentMethod"], message: "Pay at restaurant is only available for pickup orders." });
+  }
+});
+
+export const customerOrderIdSchema = z.object({ id: idValue });
+
+export const customerPaymentProofSchema = z.object({
+  transactionReference: z.string().trim().max(120).nullable().optional(),
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  imageBase64: z.string().min(1).max(7_000_000),
+});
+
+export const customerOrderAdminUpdateSchema = z.object({
+  status: z.enum(["CONFIRMED", "PREPARING", "READY", "OUT_FOR_DELIVERY", "COMPLETED", "CANCELLED"]).optional(),
+  paymentStatus: z.enum(["PAID", "FAILED", "REFUNDED"]).optional(),
+  verificationNote: z.string().trim().max(500).nullable().optional(),
+}).refine((body) => body.status !== undefined || body.paymentStatus !== undefined, {
+  message: "An order status or payment status update is required.",
+});
+
+export const customerOrderingSettingsSchema = z.object({
+  enabled: z.boolean(),
+  pickupEnabled: z.boolean(),
+  deliveryEnabled: z.boolean(),
+  taxRate: z.number().finite().min(0).max(100),
+  discountPercent: z.number().finite().min(0).max(100),
+  minimumOrder: z.number().finite().min(0).max(1_000_000),
+  deliveryCharge: z.number().finite().min(0).max(100_000),
+  deliveryRadiusKm: z.number().finite().min(0).max(500),
+  paymentMethods: z.object({
+    payAtRestaurant: z.boolean(),
+    cashOnDelivery: z.boolean(),
+    upi: z.boolean(),
+  }),
+  upi: z.object({
+    id: z.string().trim().max(120),
+    qrImageUrl: z.string().trim().max(2048),
+    instructions: z.string().trim().max(1000),
+  }),
+  branches: z.array(z.object({
+    branchId: idValue,
+    priority: z.number().int().min(0).max(100_000),
+    latitude: z.number().finite().min(-90).max(90).nullable(),
+    longitude: z.number().finite().min(-180).max(180).nullable(),
+    pickupEnabled: z.boolean(),
+    deliveryEnabled: z.boolean(),
+    maxOpenOrders: z.number().int().min(0).max(100_000),
+  })).max(100),
+}).superRefine((settings, context) => {
+  if (settings.enabled && settings.pickupEnabled &&
+      !settings.branches.some((branch) => branch.pickupEnabled)) {
+    context.addIssue({
+      code: "custom",
+      path: ["branches"],
+      message: "Enable pickup routing for at least one active branch.",
+    });
+  }
+  if (settings.enabled && settings.deliveryEnabled) {
+    if (settings.deliveryRadiusKm <= 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["deliveryRadiusKm"],
+        message: "Set a delivery radius before enabling delivery.",
+      });
+    }
+    if (!settings.branches.some((branch) =>
+      branch.deliveryEnabled && branch.latitude != null && branch.longitude != null)) {
+      context.addIssue({
+        code: "custom",
+        path: ["branches"],
+        message: "Configure delivery coordinates for at least one branch.",
+      });
+    }
+  }
+  if (settings.enabled && settings.paymentMethods.upi &&
+      !settings.upi.id && !settings.upi.qrImageUrl) {
+    context.addIssue({
+      code: "custom",
+      path: ["upi"],
+      message: "Configure a UPI ID or QR image before enabling UPI payments.",
+    });
+  }
+});
