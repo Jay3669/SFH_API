@@ -11,6 +11,10 @@ import { stockItemBodySchema } from "../validators/stockItems.js";
 import { stockMovementBodySchema } from "../validators/stockMovements.js";
 import { stockUnitBodySchema } from "../validators/stockUnits.js";
 import {
+  previewStockCategorySku,
+  reserveStockCategorySku,
+} from "../services/stockCategorySkus.js";
+import {
   getAuthorizedBranchIds,
   isStockItemAssignedToBranch,
   normalizeStockItemBranchIds,
@@ -32,7 +36,7 @@ const router = Router();
 router.use(authenticate, requireRoles("Admin","Manager","Employee"));
 
 const stockFields = ["branch_id","category_id","supplier_id","name","sku","image_url","base_unit_id","reorder_level","available_balance","average_unit_cost","is_active"];
-const stockMetadataFields = ["category_id","supplier_id","name","sku","image_url","base_unit_id","reorder_level","is_active"];
+const stockMetadataFields = ["category_id","supplier_id","name","image_url","base_unit_id","reorder_level","is_active"];
 const stockStateFields = ["available_balance","average_unit_cost"];
 const stockUnitDimensions = {
   kg: "mass",
@@ -208,6 +212,10 @@ async function createStockItem(req, res, next) {
     requireAuthorizedStockItemBranches(branchIds, authorizedBranchIds);
     const values = Object.fromEntries(Object.entries(body).filter(([key]) => stockFields.includes(key)));
     values.branch_id = primaryBranchId;
+    if (body.category_id == null) {
+      throw Object.assign(new Error("A stock category is required."), { status: HTTP_STATUS.BAD_REQUEST });
+    }
+    values.sku = await reserveStockCategorySku(body.category_id, body.sku, transaction);
     const item = await StockItem.create(values, { transaction });
     for (const branchId of branchIds) {
       await sequelize.query(
@@ -261,6 +269,11 @@ async function updateStockItem(req, res, next) {
         await transaction.rollback();
         return failure(res, HTTP_STATUS.NOT_FOUND, "Stock item not found.");
       }
+    }
+    if (req.body.sku !== undefined && String(req.body.sku ?? "") !== String(item.sku ?? "")) {
+      throw Object.assign(new Error("A stock item's SKU cannot be changed after it is created."), {
+        status: HTTP_STATUS.BAD_REQUEST,
+      });
     }
     const currentRows = await sequelize.query(
       `SELECT sib.branch_id FROM stock_item_branches sib
@@ -387,6 +400,12 @@ async function removeStockItem(req, res, next) {
 
 router.get("/getAllItems", listStockItems);
 router.get("/getItemById/:id", getStockItem);
+router.get("/sku/preview/:categoryId", async (req, res, next) => {
+  try {
+    const preview = await previewStockCategorySku(req.params.categoryId);
+    return success(res, HTTP_STATUS.OK, "Stock SKU preview retrieved.", preview);
+  } catch (error) { return next(error); }
+});
 router.post("/createItem", requireRoles("Admin","Manager"), validate(stockItemBodySchema), createStockItem);
 router.put("/updateItem/:id", requireRoles("Admin","Manager"), validate(stockItemBodySchema), updateStockItem);
 router.delete("/deleteItem/:id", requireRoles("Admin"), removeStockItem);
