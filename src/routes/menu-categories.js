@@ -38,6 +38,7 @@ router.get("/getAllMenuCategories", async (req, res, next) => {
 });
 router.post("/createMenuCategory", authenticate, requireRoles("Admin","Manager"), validate(categoryImageUrlBodySchema), async (req, res, next) => {
   req.body.category_type = "menu";
+  req.body.branch_id = null;
   return base.create(req, res, next);
 });
 router.put("/updateMenuCategory/:id", authenticate, requireRoles("Admin","Manager"), validate(categoryImageUrlBodySchema), base.update);

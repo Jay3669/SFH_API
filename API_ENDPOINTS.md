@@ -88,6 +88,7 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | POST | `/api/cash-drawers/open` | Open cash drawer | Admin/Manager/Employee |
 
 Category names are unique case-insensitively within their branch and `category_type`, so a stock category and a menu category may share a name.
+Menu categories are global and shared across branches; menu items remain branch-specific.
 
 ### Stock-item branch assignment contract
 

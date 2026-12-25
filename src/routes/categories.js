@@ -35,7 +35,10 @@ const crud = createCrudController(Category, "Category", allowedFields, allowedUp
 });
 router.get("/getAllCategories", crud.list);
 router.get("/getCategoryById/:id", crud.getById);
-router.post("/createCategory", authenticate, requireRoles("Admin","Manager"), validate(categoryImageUrlBodySchema), crud.create);
+router.post("/createCategory", authenticate, requireRoles("Admin","Manager"), validate(categoryImageUrlBodySchema), (req, res, next) => {
+  if (req.body.category_type === "menu") req.body.branch_id = null;
+  return crud.create(req, res, next);
+});
 router.put("/updateCategory/:id", authenticate, requireRoles("Admin","Manager"), validate(categoryImageUrlBodySchema), crud.update);
 router.delete("/deleteCategory/:id", authenticate, requireRoles("Admin"), crud.remove);
 export default router;
