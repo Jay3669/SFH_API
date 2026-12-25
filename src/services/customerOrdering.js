@@ -73,6 +73,12 @@ export function distanceInKm(first, second) {
 export async function isMenuItemAvailableAtBranch(menuItemId, branchId, quantity, transaction) {
   const rows = await sequelize.query(`
     SELECT
+      EXISTS (
+        SELECT 1 FROM menu_items item
+         WHERE item.id = :menuItemId
+           AND item.is_active = true
+           AND (item.branch_id IS NULL OR item.branch_id = :branchId)
+      ) AND (
       NOT EXISTS (
         SELECT 1 FROM recipes any_recipe
          WHERE any_recipe.menu_item_id = :menuItemId
@@ -103,7 +109,7 @@ export async function isMenuItemAvailableAtBranch(menuItemId, branchId, quantity
                     ingredient.quantity_base * :quantity / NULLIF(version.expected_yield, 0)
                 )
            )
-      ) AS available
+      )) AS available
   `, {
     type: QueryTypes.SELECT,
     transaction,
@@ -117,7 +123,10 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
   const rows = await sequelize.query(`
     WITH candidates AS (
       SELECT menu_item.id AS menu_item_id,
-             branch_id,
+             branch_rows.candidate_branch AS branch_id,
+             (
+             menu_item.is_active
+             AND (
              NOT EXISTS (
                SELECT 1 FROM recipes any_recipe
                 WHERE any_recipe.menu_item_id = menu_item.id
@@ -130,13 +139,13 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
                   AND version.version = recipe.current_version
                 WHERE recipe.menu_item_id = menu_item.id
                   AND recipe.is_archived = false
-                  AND (recipe.branch_id IS NULL OR recipe.branch_id = branch_id)
+                  AND (recipe.branch_id IS NULL OR recipe.branch_id = branch_rows.candidate_branch)
                   AND NOT EXISTS (
                     SELECT 1
                       FROM recipe_ingredients ingredient
                       LEFT JOIN stock_item_branches stock
                         ON stock.stock_item_id = ingredient.stock_item_id
-                       AND stock.branch_id = branch_id
+                       AND stock.branch_id = branch_rows.candidate_branch
                        AND stock.is_active = true
                       JOIN stock_items stock_item
                         ON stock_item.id = ingredient.stock_item_id
@@ -148,10 +157,11 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
                            ingredient.quantity_base / NULLIF(version.expected_yield, 0)
                        )
                   )
-             ) AS available
+             )) AS available
         FROM menu_items menu_item
-        CROSS JOIN UNNEST(CAST(:branchIds AS BIGINT[])) AS branch_rows(branch_id)
+        CROSS JOIN UNNEST(CAST(:branchIds AS BIGINT[])) AS branch_rows(candidate_branch)
        WHERE menu_item.id IN (:menuItemIds)
+         AND (menu_item.branch_id IS NULL OR menu_item.branch_id = branch_rows.candidate_branch)
     )
     SELECT menu_item_id
       FROM candidates

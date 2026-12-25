@@ -60,13 +60,15 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/api/customer/menu` | Get available customer menu items without branch identifiers | Public |
 | GET | `/api/customer/profile` | Get the signed-in customer's profile | Customer |
 | PUT | `/api/customer/profile` | Update the signed-in customer's profile | Customer |
+| GET | `/api/customer/cart` | Retrieve the signed-in customer's saved menu-item cart | Customer |
+| PUT | `/api/customer/cart` | Replace the signed-in customer's saved cart (send an empty `items` array to clear it) | Customer |
 | GET | `/api/customer/addresses` | List the signed-in customer's saved addresses | Customer |
 | POST | `/api/customer/addresses` | Save a delivery address | Customer |
 | PUT | `/api/customer/addresses/:id` | Update an owned delivery address | Customer |
 | DELETE | `/api/customer/addresses/:id` | Delete an owned delivery address | Customer |
 | GET | `/api/customer/orders` | List the signed-in customer's orders | Customer |
 | GET | `/api/customer/orders/:id` | Get an owned customer order | Customer |
-| POST | `/api/customer/orders` | Create an order with server-calculated pricing and internal branch routing | Customer |
+| POST | `/api/customer/orders` | Create an order with server-calculated pricing and internal branch routing; delivery orders accept optional `deliveryInstructions` (max 500 characters) | Customer |
 | POST | `/api/customer/orders/:id/payment-proof` | Submit or resubmit a UPI payment screenshot for an owned order | Customer |
 | POST | `/api/customer/orders/:id/cancel` | Cancel an unpaid pending order (not one with payment awaiting verification) | Customer |
 | GET | `/api/customer-admin/orders` | List customer orders for authorized branches | Admin/Manager |

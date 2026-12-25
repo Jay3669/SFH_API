@@ -40,6 +40,7 @@ export const customerOrderSchema = z.object({
   fulfillmentType: z.enum(["pickup", "delivery"]),
   paymentMethod: z.enum(["pay_at_restaurant", "cash_on_delivery", "upi"]),
   addressId: idValue.optional(),
+  deliveryInstructions: z.string().trim().max(500).optional(),
   items: z.array(z.object({
     menuItemId: idValue,
     quantity: z.number().int().min(1).max(50),
@@ -67,6 +68,26 @@ export const customerOrderSchema = z.object({
   if (order.fulfillmentType === "delivery" && order.paymentMethod === "pay_at_restaurant") {
     context.addIssue({ code: "custom", path: ["paymentMethod"], message: "Pay at restaurant is only available for pickup orders." });
   }
+});
+
+export const customerCartSchema = z.object({
+  items: z.array(z.object({
+    menuItemId: idValue,
+    quantity: z.number().int().min(1).max(50),
+  })).max(50),
+}).superRefine((cart, context) => {
+  const menuItemIds = new Set();
+  cart.items.forEach((item, index) => {
+    const menuItemId = String(item.menuItemId);
+    if (menuItemIds.has(menuItemId)) {
+      context.addIssue({
+        code: "custom",
+        path: ["items", index, "menuItemId"],
+        message: "Each menu item can only appear once in the cart.",
+      });
+    }
+    menuItemIds.add(menuItemId);
+  });
 });
 
 export const customerOrderIdSchema = z.object({ id: idValue });

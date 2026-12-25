@@ -18,3 +18,19 @@ test("customer ordering migration adds private order links, addresses, and manua
   assert.match(migrationSql, /PENDING_VERIFICATION/);
   assert.match(migrationSql, /customer_user_id, idempotency_key/);
 });
+
+test("customer cart migration isolates items by user and constrains quantities", async () => {
+  let migrationSql = "";
+  const { up } = await import("../migrations/202612250005_customer_cart.js");
+  await up({
+    sequelize: {
+      query: async (sql) => {
+        migrationSql = sql;
+      },
+    },
+  }, { transaction: {} });
+
+  assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS .*"customer_cart_items"/);
+  assert.match(migrationSql, /PRIMARY KEY \(user_id, menu_item_id\)/);
+  assert.match(migrationSql, /quantity BETWEEN 1 AND 50/);
+});

@@ -27,6 +27,7 @@ export const APPLICATION_TABLES = [
   "order_items",
   "customer_addresses",
   "customer_payment_proofs",
+  "customer_cart_items",
   "order_corrections",
   "expenses",
   "cash_drawers",

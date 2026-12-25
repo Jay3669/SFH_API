@@ -18,6 +18,7 @@ import {
 } from "../services/customerOrdering.js";
 import {
   customerAddressSchema,
+  customerCartSchema,
   customerOrderIdSchema,
   customerOrderSchema,
   customerPaymentProofSchema,
@@ -63,7 +64,9 @@ router.get("/menu", async (req, res, next) => {
     }
     const availableItems = branchIds.length
       ? await getAvailableMenuItemIds(menuItems.map((item) => item.id), branchIds)
-      : new Set(menuItems.map((item) => String(item.id)));
+      : enabledRouting.length
+        ? new Set()
+        : new Set(menuItems.map((item) => String(item.id)));
     const categoriesWithItems = new Map(categories.map((category) => [
       String(category.id),
       {
@@ -76,17 +79,29 @@ router.get("/menu", async (req, res, next) => {
       const category = categoriesWithItems.get(String(item.category_id));
       if (!category) continue;
       const metadata = item.metadata || {};
+      const isVegetarian = metadata.isVegetarian ?? metadata.group?.isVegetarian;
       const foodType = ["VEG", "NON_VEG", "EGG"].includes(metadata.foodType)
         ? metadata.foodType
-        : null;
+        : typeof isVegetarian === "boolean"
+          ? (isVegetarian ? "VEG" : "NON_VEG")
+          : null;
       category.items.push({
         id: String(item.id),
-        name: item.name,
+        name: metadata.group?.name || item.name,
         description: item.description,
         price: Number(item.price),
         categoryId: String(item.category_id),
         foodType,
-        imageUrl: metadata.imageUrl || null,
+        imageUrl: metadata.imageUrl || metadata.group?.imageUrl || null,
+        variantName: typeof metadata.variantName === "string" ? metadata.variantName : null,
+        recommended: metadata.recommended === true,
+        bestseller: metadata.bestseller === true,
+        special: metadata.special === true,
+        customizations: Array.isArray(metadata.customizations)
+          ? metadata.customizations.filter((option) =>
+            option && typeof option.name === "string" &&
+            typeof option.price === "number" && Number.isFinite(option.price) && option.price >= 0)
+          : [],
         available: availableItems.has(String(item.id)),
       });
     }
@@ -108,6 +123,67 @@ router.get("/profile", async (req, res) => {
     email: req.user.email,
     phone_number: req.user.phone_number,
   });
+});
+
+router.get("/cart", async (req, res, next) => {
+  try {
+    const items = await sequelize.query(`
+      SELECT menu_item_id, quantity
+        FROM customer_cart_items
+       WHERE user_id = :userId
+       ORDER BY updated_at DESC, menu_item_id
+    `, { type: QueryTypes.SELECT, replacements: { userId: req.user.id } });
+    return success(res, HTTP_STATUS.OK, "Customer cart retrieved.", {
+      items: items.map((item) => ({
+        menuItemId: String(item.menu_item_id),
+        quantity: Number(item.quantity),
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put("/cart", validate(customerCartSchema), async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    await sequelize.query(
+      "SELECT id FROM users WHERE id = :userId FOR UPDATE",
+      { type: QueryTypes.SELECT, replacements: { userId: req.user.id }, transaction },
+    );
+    const menuItemIds = req.body.items.map((item) => String(item.menuItemId));
+    if (menuItemIds.length) {
+      const existingItems = await sequelize.query(
+        "SELECT id FROM menu_items WHERE id IN (:menuItemIds)",
+        { type: QueryTypes.SELECT, replacements: { menuItemIds }, transaction },
+      );
+      if (existingItems.length !== menuItemIds.length) {
+        throw Object.assign(new Error("One or more cart items no longer exist."), { status: HTTP_STATUS.CONFLICT });
+      }
+    }
+    await sequelize.query(
+      "DELETE FROM customer_cart_items WHERE user_id = :userId",
+      { replacements: { userId: req.user.id }, transaction },
+    );
+    for (const item of req.body.items) {
+      await sequelize.query(`
+        INSERT INTO customer_cart_items(user_id, menu_item_id, quantity, updated_at)
+        VALUES(:userId, :menuItemId, :quantity, now())
+      `, {
+        replacements: {
+          userId: req.user.id,
+          menuItemId: item.menuItemId,
+          quantity: item.quantity,
+        },
+        transaction,
+      });
+    }
+    await transaction.commit();
+    return success(res, HTTP_STATUS.OK, "Customer cart updated.", { items: req.body.items });
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    return next(error);
+  }
 });
 
 router.put("/profile", validate(customerProfileSchema), async (req, res, next) => {
@@ -371,6 +447,7 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         fulfillmentType: body.fulfillmentType,
         paymentMethod: body.paymentMethod,
         addressId: body.addressId || null,
+        deliveryInstructions: body.deliveryInstructions || "",
         items: body.items,
       }))
       .digest("hex");
@@ -414,6 +491,7 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         throw Object.assign(new Error("The selected delivery address was not found."), { status: HTTP_STATUS.BAD_REQUEST });
       }
       address = addressRows[0];
+      address.delivery_instructions = body.deliveryInstructions || "";
     }
 
     const itemIds = [...new Set(body.items.map((item) => String(item.menuItemId)))];
@@ -544,6 +622,10 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         transaction,
       });
     }
+    await sequelize.query(
+      "DELETE FROM customer_cart_items WHERE user_id = :userId",
+      { replacements: { userId: req.user.id }, transaction },
+    );
     await sequelize.query(`
       INSERT INTO audit_logs(branch_id, actor_user_id, entity_type, entity_id, action, changes)
       VALUES(:branchId, :userId, 'customer_order', :orderId, 'customer_order_created', CAST(:changes AS jsonb))
@@ -572,6 +654,14 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       record: { id: orderId, branch_id: branchId, order_number: order.order_number },
       actionUrl: "/admin/customer-orders",
       details: { order_number: order.order_number, total_amount: total },
+    });
+    await publishCustomerOrderNotification({
+      userId: req.user.id,
+      branchId,
+      orderId,
+      orderNumber: order.order_number,
+      orderStatus: "PENDING",
+      paymentStatus,
     });
     return success(res, HTTP_STATUS.CREATED, "Customer order created.", { order: publicOrder(order) });
   } catch (error) {

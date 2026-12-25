@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   customerAddressSchema,
+  customerCartSchema,
   customerOrderSchema,
   customerOrderingSettingsSchema,
   customerRegistrationSchema,
@@ -83,6 +84,34 @@ test("customer orders enforce fulfillment-specific payment rules", () => {
       { menuItemId: "12", quantity: 2 },
       { menuItemId: 12, quantity: 1 },
     ],
+  }).success, false);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "delivery",
+    addressId: "8",
+    deliveryInstructions: "Call on arrival",
+  }).success, true);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "delivery",
+    addressId: "8",
+    deliveryInstructions: "x".repeat(501),
+  }).success, false);
+});
+
+test("customer carts allow clearing but reject duplicate items and invalid quantities", () => {
+  assert.equal(customerCartSchema.safeParse({ items: [] }).success, true);
+  assert.equal(customerCartSchema.safeParse({
+    items: [{ menuItemId: "12", quantity: 2 }],
+  }).success, true);
+  assert.equal(customerCartSchema.safeParse({
+    items: [
+      { menuItemId: "12", quantity: 2 },
+      { menuItemId: 12, quantity: 1 },
+    ],
+  }).success, false);
+  assert.equal(customerCartSchema.safeParse({
+    items: [{ menuItemId: "12", quantity: 51 }],
   }).success, false);
 });
 
