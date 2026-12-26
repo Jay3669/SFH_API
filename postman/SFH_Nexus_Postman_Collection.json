@@ -2072,7 +2072,7 @@
         },
         {
           "name": "Create menu item",
-          "description": "Menu Items & Types: Create a menu item with optional variants. Requires a bearer token; authorization also depends on the role enforced by the route.",
+          "description": "Menu Items: Create a menu item. Requires a bearer token; authorization also depends on the role enforced by the route.",
           "request": {
             "method": "POST",
             "header": [
@@ -2098,7 +2098,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"branch_id\": 1,\n  \"category_id\": 1,\n  \"name\": \"Masala Dosa\",\n  \"description\": \"Crisp dosa with spiced potato\",\n  \"image_url\": null,\n  \"display_order\": 1,\n  \"is_vegetarian\": true,\n  \"variants\": [\n    {\n      \"name\": \"Regular\",\n      \"price\": 90,\n      \"image_url\": null,\n      \"fulfillment_type\": \"prepared\",\n      \"stock_item_id\": null\n    }\n  ]\n}",
+              "raw": "{\n  \"branch_id\": 1,\n  \"category_id\": 1,\n  \"name\": \"Masala Dosa\",\n  \"description\": \"Crisp dosa with spiced potato\",\n  \"image_url\": null,\n  \"display_order\": 1,\n  \"is_vegetarian\": true,\n  \"price\": 90,\n  \"fulfillment_type\": \"prepared\",\n  \"stock_item_id\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2122,7 +2122,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Menu item group and variants created.\",\n  \"data\": {\n    \"group\": { \"id\": \"10\", \"name\": \"Masala Dosa\" },\n    \"variants\": [ { \"id\": \"11\", \"name\": \"Masala Dosa - Regular\", \"price\": \"90.00\" } ]\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Menu item created.\",\n  \"data\": {\n    \"item\": { \"id\": \"10\", \"name\": \"Masala Dosa\", \"price\": \"90.00\" }\n  }\n}"
             }
           ]
         },
@@ -2653,7 +2653,7 @@
         },
         {
           "name": "Create menu item (menu alias)",
-          "description": "Menu Items & Types: Create a menu item with optional variants (menu alias). Requires a bearer token; authorization also depends on the role enforced by the route.",
+          "description": "Menu Items: Create a menu item (menu alias). Requires a bearer token; authorization also depends on the role enforced by the route.",
           "request": {
             "method": "POST",
             "header": [
@@ -2679,7 +2679,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"branch_id\": 1,\n  \"category_id\": 1,\n  \"name\": \"Masala Dosa\",\n  \"description\": \"Crisp dosa with spiced potato\",\n  \"image_url\": null,\n  \"display_order\": 1,\n  \"is_vegetarian\": true,\n  \"variants\": [\n    {\n      \"name\": \"Regular\",\n      \"price\": 90,\n      \"image_url\": null,\n      \"fulfillment_type\": \"prepared\",\n      \"stock_item_id\": null\n    }\n  ]\n}",
+              "raw": "{\n  \"branch_id\": 1,\n  \"category_id\": 1,\n  \"name\": \"Masala Dosa\",\n  \"description\": \"Crisp dosa with spiced potato\",\n  \"image_url\": null,\n  \"display_order\": 1,\n  \"is_vegetarian\": true,\n  \"price\": 90,\n  \"fulfillment_type\": \"prepared\",\n  \"stock_item_id\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2703,7 +2703,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Menu item group and variants created.\",\n  \"data\": {\n    \"group\": { \"id\": \"10\", \"name\": \"Masala Dosa\" },\n    \"variants\": [ { \"id\": \"11\", \"name\": \"Masala Dosa - Regular\", \"price\": \"90.00\" } ]\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Menu item created.\",\n  \"data\": {\n    \"item\": { \"id\": \"10\", \"name\": \"Masala Dosa\", \"price\": \"90.00\" }\n  }\n}"
             }
           ]
         },

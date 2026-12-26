@@ -49,6 +49,8 @@ router.get("/menu", async (req, res, next) => {
         FROM menu_items
        WHERE is_active = true
          AND (metadata->>'recordType' IS DISTINCT FROM 'group')
+          AND (metadata->>'recordType' IS DISTINCT FROM 'variant')
+          AND parent_id IS NULL
        ORDER BY category_id, COALESCE((metadata->>'displayOrder')::integer, 0), name
     `, { type: QueryTypes.SELECT });
     const enabledRouting = settings.branches
@@ -93,7 +95,6 @@ router.get("/menu", async (req, res, next) => {
         categoryId: String(item.category_id),
         foodType,
         imageUrl: metadata.imageUrl || metadata.group?.imageUrl || null,
-        variantName: typeof metadata.variantName === "string" ? metadata.variantName : null,
         recommended: metadata.recommended === true,
         bestseller: metadata.bestseller === true,
         special: metadata.special === true,

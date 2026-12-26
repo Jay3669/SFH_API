@@ -24,7 +24,7 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | DELETE | `/api/menu-categories/deleteMenuCategory/:id` | Deactivate menu category | Admin |
 | GET | `/api/menu-items/getAllMenuItems` | List menu items | Admin/Manager/Employee/Cashier |
 | GET | `/api/menu-items/getMenuItemById/:id` | Get menu item | Admin/Manager/Employee/Cashier |
-| POST | `/api/menu-items/createMenuItem` | Create a menu item with optional variants | Admin/Manager |
+| POST | `/api/menu-items/createMenuItem` | Create a menu item | Admin/Manager |
 | PUT | `/api/menu-items/updateMenuItem/:id` | Update menu item | Admin/Manager |
 | DELETE | `/api/menu-items/deleteMenuItem/:id` | Deactivate menu item | Admin |
 | GET | `/api/inventory/getAllItems?branch_id=:id` | List stock items assigned to an authorized active branch (omitting `branch_id` lists items shared with any authorized branch) | Protected |
