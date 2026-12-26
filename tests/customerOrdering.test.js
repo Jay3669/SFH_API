@@ -228,6 +228,7 @@ test("menu availability query expands branch IDs into a PostgreSQL array", async
     const availableItems = await getAvailableMenuItemIds(["12"], ["3", "4"]);
 
     assert.match(statement, /UNNEST\(ARRAY\[:branchIds\]::BIGINT\[\]\)/);
+    assert.match(statement, /\)\)\) AS available\s+FROM menu_items/);
     assert.deepEqual(replacements, { menuItemIds: ["12"], branchIds: ["3", "4"] });
     assert.deepEqual([...availableItems], ["12"]);
   } finally {

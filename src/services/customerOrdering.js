@@ -157,7 +157,7 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
                            ingredient.quantity_base / NULLIF(version.expected_yield, 0)
                        )
                   )
-             )) AS available
+             ))) AS available
         FROM menu_items menu_item
         CROSS JOIN UNNEST(ARRAY[:branchIds]::BIGINT[]) AS branch_rows(candidate_branch)
        WHERE menu_item.id IN (:menuItemIds)
