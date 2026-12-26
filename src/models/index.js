@@ -163,6 +163,21 @@ export const Notification = entity("notifications", {
   last_hourly_reminder_at: DataTypes.DATE,
   expires_at: DataTypes.DATE,
 }, { timestamps: false });
+export const HomeBanner = entity("home_banners", {
+  id: { type: DataTypes.BIGINT, primaryKey: true, autoIncrement: true },
+  title: { type: DataTypes.STRING(120), allowNull: false },
+  campaign_type: { type: DataTypes.STRING(24), allowNull: false },
+  alt_text: DataTypes.STRING(180),
+  image_data: DataTypes.BLOB,
+  content_type: DataTypes.STRING(32),
+  mobile_image_data: DataTypes.BLOB,
+  mobile_content_type: DataTypes.STRING(32),
+  starts_at: DataTypes.DATE,
+  ends_at: DataTypes.DATE,
+  display_order: { type: DataTypes.INTEGER, defaultValue: 0 },
+  is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
+  is_default: { type: DataTypes.BOOLEAN, defaultValue: false },
+});
 
 StockItem.belongsToMany(Branch, {
   through: StockItemBranch,

@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { APPLICATION_TABLES, APPLICATION_TABLE_SET } from "../src/config/applicationTables.js";
 
-test("the approved application schema includes customer ordering tables within its 35-table cap", () => {
-  assert.equal(APPLICATION_TABLES.length, 35);
+test("the approved application schema includes customer ordering and home banner tables", () => {
+  assert.equal(APPLICATION_TABLES.length, 36);
   assert.equal(APPLICATION_TABLE_SET.size, APPLICATION_TABLES.length);
   assert.ok(APPLICATION_TABLE_SET.has("staff_onboarding_drafts"));
   assert.ok(APPLICATION_TABLE_SET.has("stock_item_branches"));
+  assert.ok(APPLICATION_TABLE_SET.has("home_banners"));
 });

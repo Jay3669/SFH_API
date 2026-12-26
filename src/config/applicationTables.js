@@ -8,6 +8,7 @@ export const APPLICATION_TABLES = [
   "staff_onboarding_drafts",
   "push_subscriptions",
   "restaurant_settings",
+  "home_banners",
   "notifications",
   "categories",
   "menu_items",

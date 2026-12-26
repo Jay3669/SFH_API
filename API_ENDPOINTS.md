@@ -58,6 +58,14 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | PATCH | `/api/notifications/:id/read` | Mark notification read | Protected |
 | GET | `/api/customer/config` | Get sanitized customer ordering and payment configuration (no branch details) | Public |
 | GET | `/api/customer/menu` | Get available customer menu items without branch identifiers | Public |
+| GET | `/api/customer/home-banners` | Get the enabled default-banner setting and currently scheduled home campaigns | Public |
+| GET | `/api/customer/home-banners/:id/image?variant=mobile` | Get a scheduled campaign's desktop image, or optional mobile image variant | Public |
+| GET | `/api/home-banners/admin/list` | List home campaigns and default-banner state without image bytes | Admin |
+| GET | `/api/home-banners/admin/:id/image?variant=mobile` | Preview a saved desktop or optional mobile campaign image | Admin |
+| POST | `/api/home-banners/admin` | Create a festival, offer, weekend, or combo campaign with Base64 desktop artwork and optional mobile artwork | Admin |
+| PUT | `/api/home-banners/admin/:id` | Edit campaign text, artwork, activation, ordering, and schedule | Admin |
+| PUT | `/api/home-banners/admin/default` | Enable or hide the built-in home banner | Admin |
+| DELETE | `/api/home-banners/admin/:id` | Delete a saved campaign | Admin |
 | GET | `/api/customer/profile` | Get the signed-in customer's profile | Customer |
 | PUT | `/api/customer/profile` | Update the signed-in customer's profile | Customer |
 | GET | `/api/customer/cart` | Retrieve the signed-in customer's saved menu-item cart; cart items expire at midnight Asia/Kolkata time | Customer |
@@ -110,6 +118,8 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 Category names are unique case-insensitively within their branch and `category_type`, so a stock category and a menu category may share a name.
 Stock category creation requires an active branch authorized for the signed-in Admin or Manager; invalid or unauthorized branch IDs are rejected before database insertion.
 Menu categories are global and shared across branches; menu items remain branch-specific.
+
+Home banner image uploads accept JPEG, PNG, WebP, or GIF (including animated GIF) up to 5 MB per image. Campaign requests use JSON fields `title`, `campaignType`, `altText`, `displayOrder`, `isActive`, `startsAt`, `endsAt`, `contentType`, and `imageBase64`; `mobileContentType` and `mobileImageBase64` are optional. Send dates as ISO 8601 timestamps. The recommended desktop artwork is 1600 × 680 px; an optional mobile crop is recommended at 900 × 500 px and is used on narrow screens. The app preserves image proportions and cover-crops at the edges; keep important text and logos near the center safe area. Campaign start times are inclusive and end times exclusive. Omitting either date leaves that boundary open.
 
 ### Stock-item branch assignment contract
 
