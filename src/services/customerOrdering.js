@@ -219,6 +219,25 @@ export async function chooseFulfillmentBranch({ settings, fulfillmentType, addre
     candidates.sort((first, second) =>
       (first.distance ?? Number.POSITIVE_INFINITY) - (second.distance ?? Number.POSITIVE_INFINITY) ||
       first.priority - second.priority);
+    if (!candidates.length) {
+      throw Object.assign(new Error("No active delivery location is available right now."), {
+        status: HTTP_STATUS.CONFLICT,
+      });
+    }
+    const candidatesInRange = candidates.filter(
+      (candidate) => candidate.distance != null && candidate.distance <= settings.deliveryRadiusKm,
+    );
+    if (!candidatesInRange.length) {
+      const hasLocationCoordinates = candidates.some((candidate) => candidate.distance != null);
+      throw Object.assign(
+        new Error(
+          hasLocationCoordinates
+            ? "The selected address is outside the delivery area. Please choose another address or contact the restaurant."
+            : "Delivery coverage is not configured for this address. Please contact the restaurant.",
+        ),
+        { status: HTTP_STATUS.CONFLICT },
+      );
+    }
   }
 
   for (const candidate of candidates) {
@@ -246,7 +265,11 @@ export async function chooseFulfillmentBranch({ settings, fulfillmentType, addre
     }
     if (canFulfill) return { branchId: candidate.branchId, distanceKm: candidate.distance ?? null };
   }
-  throw Object.assign(new Error("No location can fulfil the complete order right now."), {
+  throw Object.assign(new Error(
+    fulfillmentType === "delivery"
+      ? "No delivery location can fulfil all selected items right now. Please try again later or contact the restaurant."
+      : "No location can fulfil the complete order right now.",
+  ), {
     status: HTTP_STATUS.CONFLICT,
   });
 }

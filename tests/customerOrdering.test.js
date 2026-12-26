@@ -11,6 +11,7 @@ import {
 import {
   distanceInKm,
   getAvailableMenuItemIds,
+  chooseFulfillmentBranch,
   lockCustomerOrderBranch,
   publicCustomerConfig,
 } from "../src/services/customerOrdering.js";
@@ -214,6 +215,36 @@ test("branch distance uses great-circle distance in kilometers", () => {
     { latitude: 17.385, longitude: 78.4867 },
   );
   assert.equal(distance, 0);
+});
+
+test("delivery orders report when the selected address is outside configured coverage", async () => {
+  const query = mock.method(sequelize, "query", async () => [{ id: "1" }]);
+
+  try {
+    await assert.rejects(
+      chooseFulfillmentBranch({
+        settings: {
+          ...baseSettings,
+          branches: [{
+            ...baseSettings.branches[0],
+            latitude: 17.4,
+            longitude: 78.4,
+          }],
+        },
+        fulfillmentType: "delivery",
+        address: { latitude: 19, longitude: 78.4 },
+        items: [{ menuItemId: "12", quantity: 1 }],
+        transaction: {},
+      }),
+      (error) => {
+        assert.equal(error.status, 409);
+        assert.match(error.message, /outside the delivery area/);
+        return true;
+      },
+    );
+  } finally {
+    query.mock.restore();
+  }
 });
 
 test("menu availability query expands branch IDs into a PostgreSQL array", async () => {
