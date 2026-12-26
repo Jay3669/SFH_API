@@ -167,6 +167,7 @@ export const HomeBanner = entity("home_banners", {
   id: { type: DataTypes.BIGINT, primaryKey: true, autoIncrement: true },
   title: { type: DataTypes.STRING(120), allowNull: false },
   campaign_type: { type: DataTypes.STRING(24), allowNull: false },
+  campaign_type_label: DataTypes.STRING(48),
   alt_text: DataTypes.STRING(180),
   image_data: DataTypes.BLOB,
   content_type: DataTypes.STRING(32),

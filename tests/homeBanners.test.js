@@ -6,7 +6,35 @@ import {
   MAX_HOME_BANNER_BYTES,
   toPublicHomeBanner,
 } from "../src/services/homeBanners.js";
+import { validateCampaign } from "../src/routes/homeBanners.js";
 import { up as createHomeBannerCampaigns } from "../migrations/202612270001_home_banner_campaigns.js";
+import { up as expandHomeBannerTypes } from "../migrations/202612270002_expand_home_banner_campaign_types.js";
+
+test("campaign types include new and user offers and validate admin-defined custom labels", () => {
+  const standardCampaign = validateCampaign({
+    title: "New menu launch",
+    campaignType: "new_offers",
+  });
+  assert.equal(standardCampaign.campaign_type, "new_offers");
+  assert.equal(standardCampaign.campaign_type_label, null);
+
+  const customCampaign = validateCampaign({
+    title: "Lunch special",
+    campaignType: "custom",
+    customTypeLabel: "  Lunch specials  ",
+  });
+  assert.equal(customCampaign.campaign_type, "custom");
+  assert.equal(customCampaign.campaign_type_label, "Lunch specials");
+  assert.throws(() => validateCampaign({
+    title: "Missing custom label",
+    campaignType: "custom",
+  }), { status: 400 });
+  assert.throws(() => validateCampaign({
+    title: "Unexpected custom label",
+    campaignType: "offer",
+    customTypeLabel: "Lunch specials",
+  }), { status: 400 });
+});
 
 test("banner media accepts supported image signatures and rejects mismatched or oversized uploads", () => {
   const gif = Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=", "base64");
@@ -65,4 +93,15 @@ test("banner campaign migration persists desktop and optional mobile image varia
   assert.match(migrationSql, /mobile_image_data BYTEA/);
   assert.match(migrationSql, /is_active, is_default/);
   assert.match(migrationSql, /Default home banner/);
+});
+
+test("campaign type migration allows new categories and validates custom labels", async () => {
+  let migrationSql = "";
+  await expandHomeBannerTypes({
+    sequelize: { query: async (sql) => { migrationSql = sql; } },
+  }, { transaction: {} });
+
+  assert.match(migrationSql, /ADD COLUMN campaign_type_label VARCHAR\(48\)/);
+  assert.match(migrationSql, /'new_offers', 'user_offers', 'custom'/);
+  assert.match(migrationSql, /btrim\(campaign_type_label\)/);
 });

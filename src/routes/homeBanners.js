@@ -13,10 +13,10 @@ import {
 const router = Router();
 const publicBannerAttributes = [
   "id", "title", "campaign_type", "alt_text", "starts_at", "ends_at",
-  "display_order", "is_active", "is_default", "mobile_content_type",
+  "campaign_type_label", "display_order", "is_active", "is_default", "mobile_content_type",
 ];
 const adminBannerAttributes = [
-  "id", "title", "campaign_type", "alt_text", "starts_at", "ends_at",
+  "id", "title", "campaign_type", "campaign_type_label", "alt_text", "starts_at", "ends_at",
   "display_order", "is_active", "is_default", "content_type",
   "mobile_content_type", "created_at", "updated_at",
 ];
@@ -26,6 +26,7 @@ function bannerDto(banner) {
     id: String(banner.id),
     title: banner.title,
     campaignType: banner.campaign_type,
+    customTypeLabel: banner.campaign_type_label,
     altText: banner.alt_text,
     startsAt: banner.starts_at,
     endsAt: banner.ends_at,
@@ -40,11 +41,12 @@ function bannerDto(banner) {
   };
 }
 
-function validateCampaign(body, { creating = false } = {}) {
+export function validateCampaign(body, { creating = false } = {}) {
   body = body && typeof body === "object" ? body : {};
   const errors = [];
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const campaignType = body.campaignType;
+  const customTypeLabel = typeof body.customTypeLabel === "string" ? body.customTypeLabel.trim() : "";
   const altText = typeof body.altText === "string" ? body.altText.trim() : "";
   const displayOrder = Number(body.displayOrder ?? 0);
   const startsAt = body.startsAt ? new Date(body.startsAt) : null;
@@ -52,6 +54,12 @@ function validateCampaign(body, { creating = false } = {}) {
 
   if (!title || title.length > 120) errors.push("Enter a title of 1 to 120 characters.");
   if (!HOME_BANNER_TYPES.includes(campaignType)) errors.push("Choose a valid campaign type.");
+  if (campaignType === "custom" && (!customTypeLabel || customTypeLabel.length > 48)) {
+    errors.push("Enter a custom campaign type name of 1 to 48 characters.");
+  }
+  if (campaignType !== "custom" && customTypeLabel) {
+    errors.push("A custom type name is only allowed for a custom campaign.");
+  }
   if (altText.length > 180) errors.push("Alternative text must be 180 characters or fewer.");
   if (!Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 9999) errors.push("Display order must be a whole number between 0 and 9999.");
   if (body.startsAt && Number.isNaN(startsAt.getTime())) errors.push("The start date is invalid.");
@@ -65,6 +73,7 @@ function validateCampaign(body, { creating = false } = {}) {
   return {
     title,
     campaign_type: campaignType,
+    campaign_type_label: campaignType === "custom" ? customTypeLabel : null,
     alt_text: altText || null,
     display_order: displayOrder,
     starts_at: startsAt,

@@ -1,5 +1,13 @@
 export const MAX_HOME_BANNER_BYTES = 5 * 1024 * 1024;
-export const HOME_BANNER_TYPES = ["festival", "offer", "weekend", "combo"];
+export const HOME_BANNER_TYPES = [
+  "festival",
+  "offer",
+  "weekend",
+  "combo",
+  "new_offers",
+  "user_offers",
+  "custom",
+];
 export const HOME_BANNER_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 const imageSignatures = {
@@ -62,6 +70,7 @@ export function toPublicHomeBanner(banner) {
     id: String(banner.id),
     title: banner.title,
     campaignType: banner.campaign_type,
+    customTypeLabel: banner.campaign_type_label,
     altText: banner.alt_text,
     startsAt: banner.starts_at,
     endsAt: banner.ends_at,
