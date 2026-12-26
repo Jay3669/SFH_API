@@ -64,7 +64,7 @@ export const customerOrderSchema = z.object({
   deliveryInstructions: z.string().trim().max(500).optional(),
   items: z.array(z.object({
     menuItemId: idValue,
-    quantity: z.number().int().min(1).max(50),
+    quantity: z.number().int().min(1).max(5),
   })).min(1).max(50),
   idempotencyKey: z.string().trim().min(8).max(120),
 }).superRefine((order, context) => {
@@ -94,7 +94,7 @@ export const customerOrderSchema = z.object({
 export const customerCartSchema = z.object({
   items: z.array(z.object({
     menuItemId: idValue,
-    quantity: z.number().int().min(1).max(50),
+    quantity: z.number().int().min(1).max(5),
   })).max(50),
 }).superRefine((cart, context) => {
   const menuItemIds = new Set();

@@ -64,6 +64,16 @@ test("customer orders enforce fulfillment-specific payment rules", () => {
   assert.equal(customerOrderSchema.safeParse({ ...base, fulfillmentType: "pickup" }).success, true);
   assert.equal(customerOrderSchema.safeParse({
     ...base,
+    fulfillmentType: "pickup",
+    items: [{ menuItemId: "12", quantity: 5 }],
+  }).success, true);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
+    fulfillmentType: "pickup",
+    items: [{ menuItemId: "12", quantity: 6 }],
+  }).success, false);
+  assert.equal(customerOrderSchema.safeParse({
+    ...base,
     fulfillmentType: "delivery",
     paymentMethod: "cash_on_delivery",
     addressId: "8",
@@ -111,7 +121,10 @@ test("customer carts allow clearing but reject duplicate items and invalid quant
     ],
   }).success, false);
   assert.equal(customerCartSchema.safeParse({
-    items: [{ menuItemId: "12", quantity: 51 }],
+    items: [{ menuItemId: "12", quantity: 5 }],
+  }).success, true);
+  assert.equal(customerCartSchema.safeParse({
+    items: [{ menuItemId: "12", quantity: 6 }],
   }).success, false);
 });
 
