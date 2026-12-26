@@ -159,7 +159,7 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
                   )
              )) AS available
         FROM menu_items menu_item
-        CROSS JOIN UNNEST(CAST(:branchIds AS BIGINT[])) AS branch_rows(candidate_branch)
+        CROSS JOIN UNNEST(ARRAY[:branchIds]::BIGINT[]) AS branch_rows(candidate_branch)
        WHERE menu_item.id IN (:menuItemIds)
          AND (menu_item.branch_id IS NULL OR menu_item.branch_id = branch_rows.candidate_branch)
     )

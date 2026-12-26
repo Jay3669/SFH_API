@@ -1,5 +1,6 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import { sequelize } from "../src/config/database.js";
 import {
   customerAddressSchema,
   customerCartSchema,
@@ -7,7 +8,11 @@ import {
   customerOrderingSettingsSchema,
   customerRegistrationSchema,
 } from "../src/validators/customerOrdering.js";
-import { distanceInKm, publicCustomerConfig } from "../src/services/customerOrdering.js";
+import {
+  distanceInKm,
+  getAvailableMenuItemIds,
+  publicCustomerConfig,
+} from "../src/services/customerOrdering.js";
 
 const baseSettings = {
   enabled: true,
@@ -208,4 +213,24 @@ test("branch distance uses great-circle distance in kilometers", () => {
     { latitude: 17.385, longitude: 78.4867 },
   );
   assert.equal(distance, 0);
+});
+
+test("menu availability query expands branch IDs into a PostgreSQL array", async () => {
+  let statement;
+  let replacements;
+  const query = mock.method(sequelize, "query", async (sql, options) => {
+    statement = sql;
+    replacements = options.replacements;
+    return [{ menu_item_id: "12" }];
+  });
+
+  try {
+    const availableItems = await getAvailableMenuItemIds(["12"], ["3", "4"]);
+
+    assert.match(statement, /UNNEST\(ARRAY\[:branchIds\]::BIGINT\[\]\)/);
+    assert.deepEqual(replacements, { menuItemIds: ["12"], branchIds: ["3", "4"] });
+    assert.deepEqual([...availableItems], ["12"]);
+  } finally {
+    query.mock.restore();
+  }
 });
