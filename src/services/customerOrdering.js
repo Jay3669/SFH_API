@@ -23,7 +23,11 @@ export const DEFAULT_CUSTOMER_ORDERING_SETTINGS = {
 
 export async function getCustomerOrderingSettings(transaction) {
   const rows = await sequelize.query(
-    "SELECT value FROM restaurant_settings WHERE branch_id IS NULL AND key = 'customerOrdering' LIMIT 1",
+    `SELECT value
+       FROM restaurant_settings
+      WHERE branch_id IS NULL AND key = 'customerOrdering'
+      ORDER BY updated_at DESC, id DESC
+      LIMIT 1`,
     { type: QueryTypes.SELECT, transaction },
   );
   if (!rows.length) return DEFAULT_CUSTOMER_ORDERING_SETTINGS;

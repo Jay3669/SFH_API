@@ -4,13 +4,14 @@ import { authenticate, requireRoles } from "../middlewares/auth.js";
 import { HTTP_STATUS } from "../config/httpStatus.js";
 import { failure, success } from "../utils/response.js";
 import { publishBusinessEvent } from "../services/notificationService.js";
+import { upsertRestaurantSetting } from "../services/restaurantSettings.js";
 import { customerOrderingSettingsSchema } from "../validators/customerOrdering.js";
 
 const router = Router();
 router.use(authenticate);
 router.get("/", requireRoles("Admin","Manager","Employee","Cashier"), async (req,res,next) => {
   try {
-    const [rows] = await sequelize.query("SELECT branch_id, key, value, version, updated_at FROM restaurant_settings ORDER BY key");
+    const [rows] = await sequelize.query("SELECT branch_id, key, value, version, updated_at FROM restaurant_settings ORDER BY key, updated_at, id");
     return success(res,HTTP_STATUS.OK,"Settings retrieved.",rows);
   } catch(error){ return next(error); }
 });
@@ -26,10 +27,7 @@ router.put("/", requireRoles("Admin","Manager"), async (req,res,next) => {
     const branchId = req.body?.branch_id || null;
     const entries = Object.entries(req.body || {}).filter(([key]) => key !== "branch_id");
     for (const [key,value] of entries) {
-      await sequelize.query(`INSERT INTO restaurant_settings(branch_id,key,value,updated_by)
-        VALUES(:branch,:key,:value,:user)
-        ON CONFLICT(branch_id,key) DO UPDATE SET value=EXCLUDED.value, version=restaurant_settings.version+1, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-        { replacements:{branch:branchId,key,value:JSON.stringify(value),user:req.user.id} });
+      await upsertRestaurantSetting({ branchId, key, value, userId: req.user.id });
     }
     if (entries.length) {
       const actor = [req.user.first_name, req.user.last_name].filter(Boolean).join(" ");
