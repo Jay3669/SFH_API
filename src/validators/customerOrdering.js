@@ -5,6 +5,27 @@ const idValue = z.union([
   z.number().int().positive(),
 ]);
 
+const qrImage = z.string().trim().max(700_000).refine((value) => {
+  if (!value) return true;
+  if (!value.startsWith("data:")) return value.length <= 2048;
+
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) return false;
+  const image = Buffer.from(match[2], "base64");
+  if (!image.length || image.length > 500 * 1024 || image.toString("base64") !== match[2]) return false;
+
+  if (match[1] === "jpeg") return image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+  if (match[1] === "png") {
+    return image.length >= 8 &&
+      image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  }
+  return image.length >= 12 &&
+    image.toString("ascii", 0, 4) === "RIFF" &&
+    image.toString("ascii", 8, 12) === "WEBP";
+}, {
+  message: "QR image must be a URL or a valid JPEG, PNG, or WebP image no larger than 500 KB.",
+});
+
 export const customerRegistrationSchema = z.object({
   first_name: z.string().trim().min(1).max(80),
   last_name: z.string().trim().max(80).nullable().optional(),
@@ -122,7 +143,7 @@ export const customerOrderingSettingsSchema = z.object({
   }),
   upi: z.object({
     id: z.string().trim().max(120),
-    qrImageUrl: z.string().trim().max(2048),
+    qrImageUrl: qrImage,
     instructions: z.string().trim().max(1000),
   }),
   branches: z.array(z.object({

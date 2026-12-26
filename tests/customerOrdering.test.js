@@ -153,6 +153,32 @@ test("customer ordering settings require configured UPI and branch routing", () 
   }).success, false);
 });
 
+test("customer ordering settings accept valid direct QR images and reject invalid image data", () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]).toString("base64");
+  const qrImageUrl = `data:image/png;base64,${png}`;
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    upi: { ...baseSettings.upi, id: "", qrImageUrl },
+  }).success, true);
+  const config = publicCustomerConfig({
+    ...baseSettings,
+    upi: { ...baseSettings.upi, id: "", qrImageUrl },
+  });
+  assert.equal(config.upi.qrImageUrl, qrImageUrl);
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    upi: { ...baseSettings.upi, qrImageUrl: "https://example.com/qr.png" },
+  }).success, true);
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    upi: { ...baseSettings.upi, id: "", qrImageUrl: "data:image/png;base64,invalid" },
+  }).success, false);
+  assert.equal(customerOrderingSettingsSchema.safeParse({
+    ...baseSettings,
+    upi: { ...baseSettings.upi, id: "", qrImageUrl: `data:image/png;base64,${"a".repeat(700_000)}` },
+  }).success, false);
+});
+
 test("public customer configuration omits branch routing and hides incomplete UPI details", () => {
   const config = publicCustomerConfig({
     ...baseSettings,
