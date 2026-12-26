@@ -11,6 +11,7 @@ import {
 import {
   distanceInKm,
   getAvailableMenuItemIds,
+  lockCustomerOrderBranch,
   publicCustomerConfig,
 } from "../src/services/customerOrdering.js";
 
@@ -231,6 +232,29 @@ test("menu availability query expands branch IDs into a PostgreSQL array", async
     assert.match(statement, /\)\)\) AS available\s+FROM menu_items/);
     assert.deepEqual(replacements, { menuItemIds: ["12"], branchIds: ["3", "4"] });
     assert.deepEqual([...availableItems], ["12"]);
+  } finally {
+    query.mock.restore();
+  }
+});
+
+test("customer order branch lock provides the branch-local business date", async () => {
+  let statement;
+  let options;
+  const query = mock.method(sequelize, "query", async (sql, queryOptions) => {
+    statement = sql;
+    options = queryOptions;
+    return [{ id: "3", business_date: "2026-12-26" }];
+  });
+
+  try {
+    const transaction = {};
+    const branch = await lockCustomerOrderBranch("3", transaction);
+
+    assert.match(statement, /now\(\)\s+AT TIME ZONE timezone/);
+    assert.match(statement, /FOR UPDATE/);
+    assert.deepEqual(options.replacements, { branchId: "3" });
+    assert.equal(options.transaction, transaction);
+    assert.deepEqual(branch, { id: "3", business_date: "2026-12-26" });
   } finally {
     query.mock.restore();
   }

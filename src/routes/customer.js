@@ -15,6 +15,7 @@ import {
   chooseFulfillmentBranch,
   getAvailableMenuItemIds,
   getCustomerOrderingSettings,
+  lockCustomerOrderBranch,
   publicCustomerConfig,
 } from "../services/customerOrdering.js";
 import {
@@ -543,10 +544,12 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       items: normalizedItems,
       transaction,
     });
-    await sequelize.query(
-      "SELECT id FROM branches WHERE id = :branchId FOR UPDATE",
-      { type: QueryTypes.SELECT, replacements: { branchId }, transaction },
-    );
+    const branch = await lockCustomerOrderBranch(branchId, transaction);
+    if (!branch) {
+      throw Object.assign(new Error("The selected pickup location is no longer available."), {
+        status: HTTP_STATUS.CONFLICT,
+      });
+    }
 
     const paymentStatus = body.paymentMethod === "upi" ? "PENDING" : "PENDING";
     const paymentDetails = {
@@ -560,13 +563,13 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
     const orderRows = await sequelize.query(`
       INSERT INTO orders(
         branch_id, order_number, order_type, status, customer_name, subtotal,
-        discount_amount, tax_amount, total_amount, amount_paid, amount_due,
+        discount_amount, tax_amount, total_amount, amount_paid, amount_due, business_date,
         idempotency_key, request_hash, created_by, customer_user_id,
         fulfillment_type, payment_status, payment_method, delivery_charge,
         delivery_address_snapshot, payment_details
       ) VALUES (
         :branchId, :orderNumber, 'takeaway', 'PENDING', :customerName, :subtotal,
-        :discountAmount, :taxAmount, :total, 0, :total,
+        :discountAmount, :taxAmount, :total, 0, :total, :businessDate,
         :idempotencyKey, :requestHash, :userId, :userId,
         :fulfillmentType, :paymentStatus, :paymentMethod, :deliveryCharge,
         CAST(:addressSnapshot AS jsonb), CAST(:paymentDetails AS jsonb)
@@ -582,6 +585,7 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         discountAmount,
         taxAmount,
         total,
+        businessDate: branch.business_date,
         idempotencyKey: body.idempotencyKey,
         requestHash,
         userId: req.user.id,

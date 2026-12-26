@@ -36,6 +36,20 @@ export async function getCustomerOrderingSettings(transaction) {
   return parsed.data;
 }
 
+export async function lockCustomerOrderBranch(branchId, transaction) {
+  const rows = await sequelize.query(`
+    SELECT id, (now() AT TIME ZONE timezone)::date AS business_date
+      FROM branches
+     WHERE id = :branchId
+     FOR UPDATE
+  `, {
+    type: QueryTypes.SELECT,
+    transaction,
+    replacements: { branchId },
+  });
+  return rows[0] || null;
+}
+
 export function publicCustomerConfig(settings) {
   const methods = settings.paymentMethods;
   const upiEnabled = settings.enabled && methods.upi &&
