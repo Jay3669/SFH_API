@@ -60,7 +60,7 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | GET | `/api/customer/menu` | Get available customer menu items without branch identifiers | Public |
 | GET | `/api/customer/profile` | Get the signed-in customer's profile | Customer |
 | PUT | `/api/customer/profile` | Update the signed-in customer's profile | Customer |
-| GET | `/api/customer/cart` | Retrieve the signed-in customer's saved menu-item cart | Customer |
+| GET | `/api/customer/cart` | Retrieve the signed-in customer's saved menu-item cart; cart items expire at midnight Asia/Kolkata time | Customer |
 | PUT | `/api/customer/cart` | Replace the signed-in customer's saved cart (send an empty `items` array to clear it) | Customer |
 | GET | `/api/customer/addresses` | List the signed-in customer's saved addresses | Customer |
 | POST | `/api/customer/addresses` | Save a delivery address | Customer |

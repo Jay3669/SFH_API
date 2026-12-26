@@ -10,6 +10,7 @@ import {
   publishCustomerOrderNotification,
   publishRecordAction,
 } from "../services/notificationService.js";
+import { deleteExpiredCustomerCartItems } from "../services/customerCartCleanup.js";
 import {
   chooseFulfillmentBranch,
   getAvailableMenuItemIds,
@@ -128,6 +129,7 @@ router.get("/profile", async (req, res) => {
 
 router.get("/cart", async (req, res, next) => {
   try {
+    await deleteExpiredCustomerCartItems(req.user.id);
     const items = await sequelize.query(`
       SELECT menu_item_id, quantity
         FROM customer_cart_items
