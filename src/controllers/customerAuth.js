@@ -1,9 +1,9 @@
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import { HTTP_STATUS } from "../config/httpStatus.js";
 import { success } from "../utils/response.js";
 import { publishBusinessEvent } from "../services/notificationService.js";
+import { createAuthTokens } from "../utils/authTokens.js";
 
 function customerUser(user) {
   return {
@@ -28,11 +28,7 @@ export async function registerCustomer(req, res, next) {
       role: "Customer",
       status: "active",
     });
-    const token = jwt.sign(
-      { sub: String(user.id), role: "Customer" },
-      process.env.JWT_ACCESS_SECRET,
-      { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "8h" },
-    );
+    const tokens = createAuthTokens(user);
     await publishBusinessEvent({
       type: "customer_account_registered",
       module: "customers",
@@ -44,7 +40,7 @@ export async function registerCustomer(req, res, next) {
       dedupeKey: `customer-registration:${user.id}`,
     });
     return success(res, HTTP_STATUS.CREATED, "Customer account created.", {
-      token,
+      ...tokens,
       user: customerUser(user),
     });
   } catch (error) {

@@ -12,6 +12,7 @@ import {
   refreshUserSubscriptionFlag,
 } from "../services/notificationService.js";
 import { logger } from "../utils/logger.js";
+import { createAuthTokens, verifyRefreshToken } from "../utils/authTokens.js";
 
 function publicUser(user) {
   const value = user.toJSON();
@@ -69,13 +70,35 @@ export async function login(req, res, next) {
       eventType: "push_subscription",
       isSubscribed,
     });
-    const token = jwt.sign(
-      { sub: String(user.id), role: user.role },
-      process.env.JWT_ACCESS_SECRET,
-      { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "8h" },
-    );
-    return success(res, HTTP_STATUS.OK, "Authentication successful.", { token, user: publicUser(user) });
+    const tokens = createAuthTokens(user);
+    return success(res, HTTP_STATUS.OK, "Authentication successful.", { ...tokens, user: publicUser(user) });
   } catch (error) { return next(error); }
+}
+
+export async function refresh(req, res, next) {
+  let payload;
+  try {
+    payload = verifyRefreshToken(req.body.refreshToken);
+  } catch (error) {
+    if (error?.name === "TokenExpiredError" || error?.name === "JsonWebTokenError") {
+      return failure(res, HTTP_STATUS.UNAUTHORIZED, "Invalid or expired refresh token.");
+    }
+    return next(error);
+  }
+  if (payload.tokenType !== "refresh" || !payload.sub) {
+    return failure(res, HTTP_STATUS.UNAUTHORIZED, "Invalid or expired refresh token.");
+  }
+
+  try {
+    const user = await User.findByPk(payload.sub);
+    if (!user || user.status !== "active") {
+      return failure(res, HTTP_STATUS.UNAUTHORIZED, "Invalid or inactive account.");
+    }
+    const tokens = createAuthTokens(user);
+    return success(res, HTTP_STATUS.OK, "Access token refreshed.", tokens);
+  } catch (error) {
+    return next(error);
+  }
 }
 
 export async function logout(req, res) {

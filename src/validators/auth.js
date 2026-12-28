@@ -7,6 +7,10 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 }).refine((value) => value.username || value.identifier || value.email, "identifier is required");
 
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
 export const registerSchema = z.object({
   first_name: z.string().trim().min(1),
   last_name: z.string().trim().optional().nullable(),

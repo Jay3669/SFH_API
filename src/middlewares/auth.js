@@ -18,7 +18,10 @@ export async function authenticate(req, res, next) {
     req.jwt = payload;
     return next();
   } catch (error) {
-    return failure(res, HTTP_STATUS.UNAUTHORIZED, "Invalid or expired access token.");
+    if (error?.name === "TokenExpiredError" || error?.name === "JsonWebTokenError") {
+      return failure(res, HTTP_STATUS.UNAUTHORIZED, "Invalid or expired access token.");
+    }
+    return next(error);
   }
 }
 

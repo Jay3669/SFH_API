@@ -5,9 +5,10 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | Method | Route | Description | Auth |
 |---|---|---|---|
 | GET | `/health` | Service health | Public |
-| POST | `/api/auth/login` | Login with email/phone and password | Public |
+| POST | `/api/auth/login` | Login with email/phone and password; returns an access token and refresh token | Public |
 | POST | `/api/auth/register` | Register user account | Public |
-| POST | `/api/auth/customer/register` | Register a customer account and return a customer access token | Public |
+| POST | `/api/auth/customer/register` | Register a customer account and return access and refresh tokens | Public |
+| POST | `/api/auth/refresh` | Exchange `{ "refreshToken": "..." }` for a new access and refresh token pair | Public |
 | POST | `/api/auth/logout` | Logout | Protected |
 | POST | `/api/auth/forgot-password` | Request password reset | Public |
 | GET | `/api/auth/getAllUsers` | List/search users | Admin/Manager |
