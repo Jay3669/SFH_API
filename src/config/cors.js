@@ -1,4 +1,10 @@
 const disabledValues = new Set(["false", "0", "no", "off"]);
+const expoWebOrigins = [
+  "http://localhost:8081",
+  "http://localhost:8082",
+  "http://127.0.0.1:8081",
+  "http://127.0.0.1:8082",
+];
 
 function normalizeOrigin(value) {
   let url;
@@ -24,7 +30,7 @@ export function getCorsOptions(environment = process.env) {
     .map(normalizeOrigin);
 
   return {
-    origin: configuredOrigins.length ? [...new Set(configuredOrigins)] : false,
+    origin: configuredOrigins.length ? [...new Set([...configuredOrigins, ...expoWebOrigins])] : false,
     credentials: true,
   };
 }

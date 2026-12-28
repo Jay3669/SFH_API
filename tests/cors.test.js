@@ -8,7 +8,14 @@ test("CORS allows configured frontend origins with credentials and normalizes tr
     FRONTEND_URL: "https://sfh-admin.onrender.com/",
     CORS_ORIGINS: "https://localhost:5173, https://sfh-admin.onrender.com",
   }), {
-    origin: ["https://localhost:5173", "https://sfh-admin.onrender.com"],
+    origin: [
+      "https://localhost:5173",
+      "https://sfh-admin.onrender.com",
+      "http://localhost:8081",
+      "http://localhost:8082",
+      "http://127.0.0.1:8081",
+      "http://127.0.0.1:8082",
+    ],
     credentials: true,
   });
 });
