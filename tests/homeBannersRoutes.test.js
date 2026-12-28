@@ -45,6 +45,26 @@ test("customer banner listing is public, schedule-aware, and omits image bytes",
   assert.equal("image_data" in response.body.data.banners[0], false);
 });
 
+test("public customer banner images permit cross-origin rendering", async (t) => {
+  t.mock.method(HomeBanner, "findByPk", async () => ({
+    id: 2,
+    is_default: false,
+    is_active: true,
+    starts_at: null,
+    ends_at: null,
+    image_data: Buffer.from("banner image"),
+    content_type: "image/png",
+    mobile_image_data: null,
+    mobile_content_type: null,
+  }));
+
+  const response = await request(app).get("/api/customer/home-banners/2/image");
+
+  assert.equal(response.status, HTTP_STATUS.OK);
+  assert.equal(response.headers["cross-origin-resource-policy"], "cross-origin");
+  assert.equal(response.headers["content-type"], "image/png");
+});
+
 test("home banner campaign management requires administrator authentication", async () => {
   const response = await request(app).get("/api/home-banners/admin/list");
   assert.equal(response.status, HTTP_STATUS.UNAUTHORIZED);

@@ -90,6 +90,7 @@ function sendBannerImage(res, banner, variant = "desktop", isPublic = true) {
   }
   res.set("Content-Type", contentType);
   res.set("Cache-Control", isPublic ? "public, max-age=60" : "private, no-store");
+  if (isPublic) res.set("Cross-Origin-Resource-Policy", "cross-origin");
   return res.status(HTTP_STATUS.OK).send(image);
 }
 
