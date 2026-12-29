@@ -12,6 +12,10 @@ import {
 } from "../services/notificationService.js";
 import { deductCustomerOrderStock } from "../services/customerOrderInventory.js";
 import {
+  finalizeCampaignRedemptionsForOrder,
+  releaseCampaignRedemptionsForOrder,
+} from "../services/promotionalCampaigns.js";
+import {
   customerOrderAdminUpdateSchema,
   customerOrderIdSchema,
 } from "../validators/customerOrdering.js";
@@ -243,6 +247,11 @@ router.patch("/orders/:id", validate(customerOrderIdSchema, "params"), validate(
         },
         transaction,
       });
+      if (nextStatus === "COMPLETED") {
+        await finalizeCampaignRedemptionsForOrder(order.id, transaction);
+      } else if (nextStatus === "CANCELLED") {
+        await releaseCampaignRedemptionsForOrder(order.id, transaction);
+      }
     }
     await sequelize.query(`
       INSERT INTO audit_logs(branch_id, actor_user_id, entity_type, entity_id, action, changes)

@@ -50,6 +50,18 @@ test("customer registration requires at least one contact method and cannot choo
   }).success, true);
   assert.equal(customerRegistrationSchema.safeParse({
     first_name: "Surya",
+    email: "customer@example.com",
+    birth_date: "1995-04-12",
+    password: "goodpassword",
+  }).success, true);
+  assert.equal(customerRegistrationSchema.safeParse({
+    first_name: "Surya",
+    email: "customer@example.com",
+    birth_date: "12-04-1995",
+    password: "goodpassword",
+  }).success, false);
+  assert.equal(customerRegistrationSchema.safeParse({
+    first_name: "Surya",
     password: "goodpassword",
   }).success, false);
   const roleAttempt = customerRegistrationSchema.safeParse({

@@ -6,6 +6,7 @@ import { recoverMissingApplicationTables } from "./services/schemaRecovery.js";
 import { startHourlyNotificationReminderScheduler } from "./services/notificationService.js";
 import { startStaffOnboardingDraftCleanup } from "./services/staffOnboardingDraftCleanup.js";
 import { startCustomerCartCleanup } from "./services/customerCartCleanup.js";
+import { startCampaignScheduler } from "./services/promotionalCampaigns.js";
 import { installProcessErrorHandlers, logger } from "./utils/logger.js";
 
 const port = Number(process.env.PORT || 3030);
@@ -16,4 +17,5 @@ await recoverMissingApplicationTables();
 startStaffOnboardingDraftCleanup();
 startCustomerCartCleanup();
 startHourlyNotificationReminderScheduler();
+startCampaignScheduler();
 app.listen(port, () => logger.info("SFH Nexus listening", { eventType: "application_log", port }));

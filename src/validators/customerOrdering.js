@@ -31,6 +31,7 @@ export const customerRegistrationSchema = z.object({
   last_name: z.string().trim().max(80).nullable().optional(),
   email: z.string().trim().email().max(255).optional(),
   phone_number: z.string().trim().min(7).max(24).optional(),
+  birth_date: z.iso.date().nullable().optional(),
   password: z.string().min(8).max(128),
 }).refine((body) => body.email || body.phone_number, {
   message: "An email address or phone number is required.",
@@ -41,6 +42,7 @@ export const customerProfileSchema = z.object({
   last_name: z.string().trim().max(80).nullable(),
   email: z.string().trim().email().max(255).nullable(),
   phone_number: z.string().trim().min(7).max(24).nullable(),
+  birth_date: z.iso.date().nullable().optional(),
 });
 
 export const customerAddressSchema = z.object({
@@ -62,12 +64,18 @@ export const customerOrderSchema = z.object({
   paymentMethod: z.enum(["pay_at_restaurant", "cash_on_delivery", "upi"]),
   addressId: idValue.optional(),
   deliveryInstructions: z.string().trim().max(500).optional(),
+  scheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  campaignCode: z.string().trim().min(2).max(48).optional(),
+  welcomeCampaignId: idValue.optional(),
   items: z.array(z.object({
     menuItemId: idValue,
     quantity: z.number().int().min(1).max(5),
   })).min(1).max(50),
   idempotencyKey: z.string().trim().min(8).max(120),
 }).superRefine((order, context) => {
+  if (order.scheduledAt && new Date(order.scheduledAt).getTime() <= Date.now()) {
+    context.addIssue({ code: "custom", path: ["scheduledAt"], message: "Scheduled orders must be in the future." });
+  }
   const menuItemIds = new Set();
   order.items.forEach((item, index) => {
     const menuItemId = String(item.menuItemId);

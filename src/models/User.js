@@ -26,6 +26,7 @@ User.init(
     is_subscribed: { type: DataTypes.BOOLEAN, defaultValue: false },
     profile_picture_url: { type: DataTypes.TEXT },
     last_login_at: { type: DataTypes.DATE },
+    birth_date: { type: DataTypes.DATEONLY, allowNull: true },
   },
   { sequelize, tableName: "users", modelName: "User", underscored: true },
 );

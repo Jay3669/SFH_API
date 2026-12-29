@@ -26,6 +26,15 @@ import {
   customerPaymentProofSchema,
   customerProfileSchema,
 } from "../validators/customerOrdering.js";
+import {
+  attachCampaignRedemptionToOrder,
+  evaluateCampaign,
+  findCampaignByCode,
+  getAutomaticWelcomeOfferEligibility,
+  getCustomerCampaignContext,
+  releaseCampaignRedemptionsForOrder,
+  reserveCampaignRedemption,
+} from "../services/promotionalCampaigns.js";
 
 const router = Router();
 router.get("/config", async (req, res, next) => {
@@ -125,6 +134,7 @@ router.get("/profile", async (req, res) => {
     last_name: req.user.last_name,
     email: req.user.email,
     phone_number: req.user.phone_number,
+    birth_date: req.user.birth_date,
   });
 });
 
@@ -197,6 +207,7 @@ router.put("/profile", validate(customerProfileSchema), async (req, res, next) =
       last_name: req.body.last_name,
       email: req.body.email?.toLowerCase() || null,
       phone_number: req.body.phone_number || null,
+      birth_date: req.body.birth_date || null,
     };
     await req.user.update(values);
     return success(res, HTTP_STATUS.OK, "Customer profile updated.", {
@@ -338,8 +349,8 @@ async function loadCustomerOrder(orderId, userId) {
     SELECT order_row.id, order_row.order_number, order_row.status,
            order_row.fulfillment_type, order_row.payment_status, order_row.payment_method,
            order_row.subtotal, order_row.discount_amount, order_row.tax_amount,
-           order_row.delivery_charge, order_row.total_amount, order_row.amount_due,
-           order_row.delivery_address_snapshot, order_row.created_at, order_row.updated_at,
+           order_row.delivery_charge, order_row.delivery_discount_amount, order_row.total_amount, order_row.amount_due,
+           order_row.delivery_address_snapshot, order_row.payment_details, order_row.scheduled_at, order_row.created_at, order_row.updated_at,
            proof.transaction_reference,
            COALESCE(
              jsonb_agg(jsonb_build_object(
@@ -383,9 +394,17 @@ function publicOrder(order) {
     discountAmount: Number(order.discount_amount),
     taxAmount: Number(order.tax_amount),
     deliveryCharge: Number(order.delivery_charge),
+    deliveryDiscountAmount: Number(order.delivery_discount_amount || 0),
+    welcomeOffer: order.payment_details?.welcomeCampaignId
+      ? {
+          id: String(order.payment_details.welcomeCampaignId),
+          name: order.payment_details.welcomeCampaignName || "Welcome offer",
+        }
+      : null,
     totalAmount: Number(order.total_amount),
     amountDue: Number(order.amount_due),
     deliveryAddress: order.delivery_address_snapshot,
+    scheduledAt: order.scheduled_at,
     transactionReference: order.transaction_reference,
     createdAt: order.created_at,
     updatedAt: order.updated_at,
@@ -452,6 +471,9 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         paymentMethod: body.paymentMethod,
         addressId: body.addressId || null,
         deliveryInstructions: body.deliveryInstructions || "",
+        scheduledAt: body.scheduledAt || null,
+        campaignCode: body.campaignCode || null,
+        welcomeCampaignId: body.welcomeCampaignId || null,
         items: body.items,
       }))
       .digest("hex");
@@ -533,10 +555,6 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
     if (subtotal < settings.minimumOrder) {
       throw Object.assign(new Error(`The minimum order amount is ₹${settings.minimumOrder.toFixed(2)}.`), { status: HTTP_STATUS.BAD_REQUEST });
     }
-    const discountAmount = Math.round(subtotal * settings.discountPercent) / 100;
-    const taxAmount = Math.round((subtotal - discountAmount) * settings.taxRate) / 100;
-    const deliveryCharge = body.fulfillmentType === "delivery" ? settings.deliveryCharge : 0;
-    const total = Math.round((subtotal - discountAmount + taxAmount + deliveryCharge) * 100) / 100;
     const { branchId } = await chooseFulfillmentBranch({
       settings,
       fulfillmentType: body.fulfillmentType,
@@ -544,6 +562,142 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       items: normalizedItems,
       transaction,
     });
+    const generalDiscountAmount = Math.round(subtotal * settings.discountPercent) / 100;
+    const deliveryFee = body.fulfillmentType === "delivery" ? settings.deliveryCharge : 0;
+    let campaign = null;
+    let campaignDiscountAmount = 0;
+    let campaignIdempotencyKey = null;
+    if (body.campaignCode) {
+      campaign = await findCampaignByCode(body.campaignCode, transaction, true);
+      if (!campaign) {
+        throw Object.assign(new Error("Offer code was not found."), { status: HTTP_STATUS.NOT_FOUND });
+      }
+      if (campaign.configuration?.automaticApplication === true) {
+        throw Object.assign(new Error("This welcome offer is applied automatically and does not require a code."), { status: HTTP_STATUS.BAD_REQUEST });
+      }
+      const customerContext = await getCustomerCampaignContext(req.user.id, transaction);
+      const collectedRows = await sequelize.query(`
+        SELECT id FROM campaign_customer_collections
+         WHERE campaign_id = :campaignId AND customer_id = :customerId
+      `, {
+        type: QueryTypes.SELECT,
+        replacements: { campaignId: campaign.id, customerId: req.user.id },
+        transaction,
+      });
+      const eligibility = evaluateCampaign(campaign, {
+        ...customerContext,
+        isCollected: collectedRows.length > 0,
+        scheduledAt: body.scheduledAt,
+        fulfillmentType: body.fulfillmentType,
+        branchId,
+        items: normalizedItems,
+        subtotal,
+      });
+      if (!eligibility.eligible) {
+        throw Object.assign(new Error(eligibility.reason), { status: HTTP_STATUS.BAD_REQUEST });
+      }
+      campaignIdempotencyKey = crypto.createHash("sha256")
+        .update(`${req.user.id}:${campaign.id}:${body.idempotencyKey}`)
+        .digest("hex");
+      campaignDiscountAmount = await reserveCampaignRedemption({
+        campaign,
+        customerId: req.user.id,
+        orderId: null,
+        idempotencyKey: campaignIdempotencyKey,
+        discountAmount: eligibility.configuration.allowWithGeneralDiscount
+          ? Math.min(subtotal, generalDiscountAmount + eligibility.discountAmount)
+          : eligibility.discountAmount,
+        transaction,
+      });
+    }
+    let discountAmount = campaign ? campaignDiscountAmount : generalDiscountAmount;
+    let deliveryDiscountAmount = 0;
+    let welcomeSubtotalDiscountAmount = 0;
+    let welcomeCampaign = null;
+    let welcomeCampaignIdempotencyKey = null;
+    let welcomeOfferIdentityHash = null;
+    if (body.fulfillmentType === "delivery") {
+      const welcomeEligibility = await getAutomaticWelcomeOfferEligibility({
+        customerId: req.user.id,
+        fulfillmentType: body.fulfillmentType,
+        branchId,
+        items: normalizedItems,
+        subtotal,
+        deliveryFee,
+        scheduledAt: body.scheduledAt,
+        transaction,
+      });
+      const availableOffers = welcomeEligibility.offers.filter((offer) => offer.eligible);
+      welcomeCampaign = body.welcomeCampaignId
+        ? availableOffers.find((offer) => String(offer.campaign.id) === String(body.welcomeCampaignId))?.campaign || null
+        : availableOffers.find((offer) =>
+          !campaign || (
+            offer.configuration.allowWithOtherCampaign &&
+            campaign.configuration.allowWithOtherCampaign
+          ))?.campaign || null;
+      if (body.welcomeCampaignId && !welcomeCampaign) {
+        throw Object.assign(new Error(welcomeEligibility.reason || "The selected welcome offer is no longer eligible."), { status: HTTP_STATUS.CONFLICT });
+      }
+      if (welcomeCampaign && campaign && (
+        !welcomeCampaign.configuration.allowWithOtherCampaign ||
+        !campaign.configuration.allowWithOtherCampaign
+      )) {
+        throw Object.assign(new Error("This welcome offer cannot be combined with another campaign."), { status: HTTP_STATUS.CONFLICT });
+      }
+      if (welcomeCampaign) {
+        const offerConfig = welcomeCampaign.configuration;
+        const eligibility = evaluateCampaign(welcomeCampaign, {
+          ...welcomeEligibility.context,
+          identityVerified: true,
+          fulfillmentType: body.fulfillmentType,
+          branchId,
+          items: normalizedItems,
+          subtotal,
+          deliveryFee,
+          scheduledAt: body.scheduledAt,
+          isCollected: false,
+        });
+        if (!eligibility.eligible) {
+          throw Object.assign(new Error(eligibility.reason), { status: HTTP_STATUS.CONFLICT });
+        }
+        welcomeOfferIdentityHash = welcomeEligibility.identityHash;
+        welcomeCampaignIdempotencyKey = crypto.createHash("sha256")
+          .update(`${req.user.id}:${welcomeCampaign.id}:${body.idempotencyKey}:welcome`)
+          .digest("hex");
+        if (offerConfig.discountTarget === "delivery_fee") {
+          deliveryDiscountAmount = Math.max(0, Math.min(
+            deliveryFee - (campaign?.configuration?.discountTarget === "delivery_fee" ? campaignDiscountAmount : 0),
+            eligibility.discountAmount,
+          ));
+        } else {
+          const availableSubtotal = Math.max(0, subtotal - (campaign ? discountAmount : 0));
+          welcomeSubtotalDiscountAmount = Math.min(availableSubtotal, eligibility.discountAmount);
+        }
+        if (welcomeSubtotalDiscountAmount > 0 && !campaign) {
+          discountAmount = offerConfig.allowWithGeneralDiscount
+            ? Math.min(subtotal, discountAmount + welcomeSubtotalDiscountAmount)
+            : welcomeSubtotalDiscountAmount;
+        } else if (welcomeSubtotalDiscountAmount > 0 && campaign) {
+          discountAmount = Math.min(subtotal, discountAmount + welcomeSubtotalDiscountAmount);
+        }
+        deliveryDiscountAmount = await reserveCampaignRedemption({
+          campaign: welcomeCampaign,
+          customerId: req.user.id,
+          orderId: null,
+          idempotencyKey: welcomeCampaignIdempotencyKey,
+          discountAmount: offerConfig.discountTarget === "delivery_fee"
+            ? deliveryDiscountAmount
+            : welcomeSubtotalDiscountAmount,
+          identityHash: welcomeOfferIdentityHash,
+          transaction,
+        });
+        if (offerConfig.discountTarget !== "delivery_fee") deliveryDiscountAmount = 0;
+      }
+    } else if (body.welcomeCampaignId) {
+      throw Object.assign(new Error("First-delivery welcome offers can only be used on delivery orders."), { status: HTTP_STATUS.BAD_REQUEST });
+    }
+    const taxAmount = Math.round((subtotal - discountAmount) * settings.taxRate) / 100;
+    const total = Math.round((subtotal - discountAmount + taxAmount + deliveryCharge - deliveryDiscountAmount) * 100) / 100;
     const branch = await lockCustomerOrderBranch(branchId, transaction);
     if (!branch) {
       throw Object.assign(new Error("The selected pickup location is no longer available."), {
@@ -558,20 +712,31 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       fulfillmentType: body.fulfillmentType,
       paymentStatus,
       taxRate: settings.taxRate,
-      discountPercent: settings.discountPercent,
+      discountPercent: campaign || welcomeCampaign ? null : settings.discountPercent,
+      ...(campaign ? {
+        campaignId: String(campaign.id),
+        campaignCode: campaign.code,
+      } : {}),
+      ...(welcomeCampaign ? {
+        welcomeCampaignId: String(welcomeCampaign.id),
+        welcomeCampaignCode: welcomeCampaign.code,
+        welcomeCampaignName: welcomeCampaign.name,
+        deliveryDiscountAmount,
+      } : {}),
+      ...(body.scheduledAt ? { scheduledAt: body.scheduledAt } : {}),
     };
     const orderRows = await sequelize.query(`
       INSERT INTO orders(
         branch_id, order_number, order_type, status, customer_name, subtotal,
         discount_amount, tax_amount, total_amount, amount_paid, amount_due, business_date,
         idempotency_key, request_hash, created_by, customer_user_id,
-        fulfillment_type, payment_status, payment_method, delivery_charge,
+        fulfillment_type, payment_status, payment_method, delivery_charge, delivery_discount_amount, scheduled_at,
         delivery_address_snapshot, payment_details
       ) VALUES (
         :branchId, :orderNumber, 'takeaway', 'PENDING', :customerName, :subtotal,
         :discountAmount, :taxAmount, :total, 0, :total, :businessDate,
         :idempotencyKey, :requestHash, :userId, :userId,
-        :fulfillmentType, :paymentStatus, :paymentMethod, :deliveryCharge,
+        :fulfillmentType, :paymentStatus, :paymentMethod, :deliveryCharge, :deliveryDiscountAmount, :scheduledAt,
         CAST(:addressSnapshot AS jsonb), CAST(:paymentDetails AS jsonb)
       )
       RETURNING id
@@ -593,12 +758,30 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
         paymentStatus,
         paymentMethod: body.paymentMethod,
         deliveryCharge,
+        deliveryDiscountAmount,
+        scheduledAt: body.scheduledAt || null,
         addressSnapshot: JSON.stringify(address || {}),
         paymentDetails: JSON.stringify(paymentDetails),
       },
       transaction,
     });
     const orderId = orderRows[0].id;
+    if (campaign) {
+      await attachCampaignRedemptionToOrder(
+        req.user.id,
+        campaignIdempotencyKey,
+        orderId,
+        transaction,
+      );
+    }
+    if (welcomeCampaign) {
+      await attachCampaignRedemptionToOrder(
+        req.user.id,
+        welcomeCampaignIdempotencyKey,
+        orderId,
+        transaction,
+      );
+    }
     for (const item of normalizedItems) {
       const lineSubtotal = Math.round(item.price * item.quantity * 100) / 100;
       const lineTax = Math.round(lineSubtotal * settings.taxRate) / 100;
@@ -798,6 +981,7 @@ router.post("/orders/:id/cancel", validate(customerOrderIdSchema, "params"), asy
       },
       transaction,
     });
+    await releaseCampaignRedemptionsForOrder(order.id, transaction);
     await transaction.commit();
     await publishCustomerOrderNotification({
       userId: req.user.id,
