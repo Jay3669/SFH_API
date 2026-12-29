@@ -15,6 +15,8 @@ test("CORS allows configured frontend origins with credentials and normalizes tr
       "http://localhost:8082",
       "http://127.0.0.1:8081",
       "http://127.0.0.1:8082",
+      "http://localhost",
+      "https://localhost",
     ],
     credentials: true,
   });

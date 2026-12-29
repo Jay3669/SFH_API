@@ -4,6 +4,8 @@ const expoWebOrigins = [
   "http://localhost:8082",
   "http://127.0.0.1:8081",
   "http://127.0.0.1:8082",
+  "http://localhost",
+  "https://localhost",
 ];
 
 function normalizeOrigin(value) {
