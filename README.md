@@ -19,6 +19,16 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 Keep `PUSH_ENCRYPTION_KEY` stable after subscriptions are stored; changing it makes their
 encrypted endpoint and authentication secrets unreadable.
 
+## Location and geocoding configuration
+
+Configure these variables when location detection is enabled:
+
+- `GEOCODING_PROVIDER=nominatim` (default) or `google`
+- `GOOGLE_GEOCODING_API_KEY=<Google Maps Geocoding API key>` when using Google
+- `GEOCODING_USER_AGENT=SuryaFoodHub/1.0` for the Nominatim provider
+
+Reverse-geocoding failures are non-blocking; customers can still enter a manual address.
+
 For cross-origin frontend requests, set `CORS_ORIGINS` to a comma-separated list of allowed
 origins, or set `FRONTEND_URL` for a single frontend origin. Set these in the API service's
 environment (for example, Render's service settings); a local `.env` file is not deployed

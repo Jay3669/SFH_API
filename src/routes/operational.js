@@ -141,8 +141,16 @@ router.post("/branches", requireRoles("Admin"), async (req,res,next) => {
     await sequelize.query("LOCK TABLE branches IN EXCLUSIVE MODE", { transaction });
     const code = await getNextBranchCodeFromDatabase(transaction);
     const [rows] = await sequelize.query(
-      `INSERT INTO branches(code,name,address,phone,email,timezone,status,settings)
-       VALUES(:code,:name,:address,:phone,:email,:timezone,:status,:settings) RETURNING *`,
+      `INSERT INTO branches(code,name,address,phone,email,timezone,status,settings,
+                            latitude,longitude,delivery_enabled,delivery_radius_km,
+                            delivery_polygon,operating_hours,temporarily_unavailable,
+                            temporary_unavailable_reason,delivery_charge,
+                            free_delivery_minimum,estimated_delivery_min,estimated_delivery_max)
+       VALUES(:code,:name,:address,:phone,:email,:timezone,:status,:settings,
+              :latitude,:longitude,:deliveryEnabled,:deliveryRadiusKm,
+              :deliveryPolygon,:operatingHours,:temporarilyUnavailable,
+              :temporaryUnavailableReason,:deliveryCharge,:freeDeliveryMinimum,
+              :estimatedDeliveryMin,:estimatedDeliveryMax) RETURNING *`,
       {
         replacements: {
           code,
@@ -153,6 +161,18 @@ router.post("/branches", requireRoles("Admin"), async (req,res,next) => {
           timezone: req.body.timezone || "Asia/Kolkata",
           status: req.body.status || "active",
           settings: JSON.stringify(req.body.settings || {}),
+          latitude: req.body.latitude ?? null,
+          longitude: req.body.longitude ?? null,
+          deliveryEnabled: req.body.deliveryEnabled ?? false,
+          deliveryRadiusKm: req.body.deliveryRadiusKm ?? 0,
+          deliveryPolygon: req.body.deliveryPolygon ? JSON.stringify(req.body.deliveryPolygon) : null,
+          operatingHours: JSON.stringify(req.body.operatingHours || {}),
+          temporarilyUnavailable: req.body.temporarilyUnavailable ?? false,
+          temporaryUnavailableReason: req.body.temporaryUnavailableReason ?? null,
+          deliveryCharge: req.body.deliveryCharge ?? 0,
+          freeDeliveryMinimum: req.body.freeDeliveryMinimum ?? 0,
+          estimatedDeliveryMin: req.body.estimatedDeliveryMin ?? 30,
+          estimatedDeliveryMax: req.body.estimatedDeliveryMax ?? 45,
         },
         transaction,
       },
@@ -192,6 +212,18 @@ router.put(
                 address = :address,
                 phone = :phone,
                 email = :email,
+                latitude = COALESCE(:latitude, latitude),
+                longitude = COALESCE(:longitude, longitude),
+                delivery_enabled = COALESCE(:deliveryEnabled, delivery_enabled),
+                delivery_radius_km = COALESCE(:deliveryRadiusKm, delivery_radius_km),
+                delivery_polygon = COALESCE(:deliveryPolygon, delivery_polygon),
+                operating_hours = COALESCE(:operatingHours, operating_hours),
+                temporarily_unavailable = COALESCE(:temporarilyUnavailable, temporarily_unavailable),
+                temporary_unavailable_reason = COALESCE(:temporaryUnavailableReason, temporary_unavailable_reason),
+                delivery_charge = COALESCE(:deliveryCharge, delivery_charge),
+                free_delivery_minimum = COALESCE(:freeDeliveryMinimum, free_delivery_minimum),
+                estimated_delivery_min = COALESCE(:estimatedDeliveryMin, estimated_delivery_min),
+                estimated_delivery_max = COALESCE(:estimatedDeliveryMax, estimated_delivery_max),
                 updated_at = now()
           WHERE id = :id
             AND status = 'active'
@@ -203,6 +235,18 @@ router.put(
             address: req.body.address,
             phone: req.body.phone,
             email: req.body.email,
+            latitude: req.body.latitude ?? null,
+            longitude: req.body.longitude ?? null,
+            deliveryEnabled: req.body.deliveryEnabled ?? null,
+            deliveryRadiusKm: req.body.deliveryRadiusKm ?? null,
+            deliveryPolygon: req.body.deliveryPolygon ? JSON.stringify(req.body.deliveryPolygon) : null,
+            operatingHours: req.body.operatingHours ? JSON.stringify(req.body.operatingHours) : null,
+            temporarilyUnavailable: req.body.temporarilyUnavailable ?? null,
+            temporaryUnavailableReason: req.body.temporaryUnavailableReason ?? null,
+            deliveryCharge: req.body.deliveryCharge ?? null,
+            freeDeliveryMinimum: req.body.freeDeliveryMinimum ?? null,
+            estimatedDeliveryMin: req.body.estimatedDeliveryMin ?? null,
+            estimatedDeliveryMax: req.body.estimatedDeliveryMax ?? null,
           },
         },
       );

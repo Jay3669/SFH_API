@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import crypto from "node:crypto";
 import { QueryTypes } from "sequelize";
 import { authenticate, requireRoles } from "../middlewares/auth.js";
@@ -12,6 +13,7 @@ import {
 } from "../services/notificationService.js";
 import { deleteExpiredCustomerCartItems } from "../services/customerCartCleanup.js";
 import {
+  areMenuItemsAvailableAtBranch,
   chooseFulfillmentBranch,
   getAvailableMenuItemIds,
   getCustomerOrderingSettings,
@@ -19,6 +21,8 @@ import {
   publicCustomerConfig,
 } from "../services/customerOrdering.js";
 import {
+  locationAddressSchema,
+  locationDetectSchema,
   customerAddressSchema,
   customerCartSchema,
   customerOrderIdSchema,
@@ -26,6 +30,13 @@ import {
   customerPaymentProofSchema,
   customerProfileSchema,
 } from "../validators/customerOrdering.js";
+import {
+  createGuestSessionId,
+  findEligibleBranches,
+  reverseGeocode,
+  searchAddress,
+  validateCoordinates,
+} from "../services/locationService.js";
 import {
   attachCampaignRedemptionToOrder,
   evaluateCampaign,
@@ -125,6 +136,149 @@ router.get("/menu", async (req, res, next) => {
   }
 });
 
+router.post("/location/detect", validate(locationDetectSchema), async (req, res, next) => {
+  try {
+    const { latitude, longitude, accuracy, timestamp } = req.body;
+    if (!validateCoordinates(latitude, longitude)) {
+      return failure(res, HTTP_STATUS.BAD_REQUEST, "Invalid GPS coordinates.");
+    }
+    let address = null;
+    try {
+      address = await reverseGeocode(latitude, longitude);
+    } catch (error) {
+      address = null;
+    }
+    return success(res, HTTP_STATUS.OK, "Location detected.", {
+      guestSessionId: createGuestSessionId(),
+      coordinates: {
+        latitude,
+        longitude,
+        accuracy: accuracy ?? null,
+        timestamp: timestamp ?? new Date().toISOString(),
+      },
+      address,
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/location/validate", validate(locationDetectSchema), async (req, res, next) => {
+  try {
+    const { latitude, longitude } = req.body;
+    return success(res, HTTP_STATUS.OK, "Location coordinates are valid.", {
+      valid: validateCoordinates(latitude, longitude),
+      latitude,
+      longitude,
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/location/search", validate(z.object({
+  q: z.string().trim().min(3).max(255),
+}), "query"), async (req, res, next) => {
+  try {
+    const results = await searchAddress(res.locals.validatedQuery.q);
+    return success(res, HTTP_STATUS.OK, "Address search results retrieved.", { results });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/delivery/availability", validate(z.object({
+  latitude: z.coerce.number().finite().min(-90).max(90),
+  longitude: z.coerce.number().finite().min(-180).max(180),
+  addressId: z.union([z.string().regex(/^[1-9]\d*$/), z.number().int().positive()]).optional(),
+}), "query"), async (req, res, next) => {
+  try {
+    const query = res.locals.validatedQuery;
+    const eligible = await findEligibleBranches(query.latitude, query.longitude);
+    if (!eligible.length) {
+      return success(res, HTTP_STATUS.OK, "No branch currently serves this location.", {
+        available: false,
+        branch: null,
+        reason: "We are not delivering to this location right now.",
+      });
+    }
+    const selected = eligible[0];
+    const subtotal = 0;
+    const deliveryCharge = subtotal < selected.freeDeliveryMinimum ? selected.deliveryCharge : 0;
+    return success(res, HTTP_STATUS.OK, "Delivery availability retrieved.", {
+      available: true,
+      branch: {
+        id: String(selected.branch.id),
+        name: selected.branch.name,
+        code: selected.branch.code,
+        distanceKm: Number(selected.distanceKm.toFixed(3)),
+        deliveryCharge: deliveryFee,
+        estimatedDeliveryMin: selected.estimatedDeliveryMin,
+        estimatedDeliveryMax: selected.estimatedDeliveryMax,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/location/branches", validate(locationDetectSchema), async (req, res, next) => {
+  try {
+    const eligible = await findEligibleBranches(req.body.latitude, req.body.longitude);
+    if (!eligible.length) {
+      return success(res, HTTP_STATUS.OK, "No eligible delivery branch found.", {
+        available: false,
+        branches: [],
+        branch: null,
+      });
+    }
+    const branches = eligible.map((item) => ({
+      id: String(item.branch.id),
+      name: item.branch.name,
+      code: item.branch.code,
+      distanceKm: Number(item.distanceKm.toFixed(3)),
+      deliveryCharge: item.deliveryCharge,
+      estimatedDeliveryMin: item.estimatedDeliveryMin,
+      estimatedDeliveryMax: item.estimatedDeliveryMax,
+    }));
+    return success(res, HTTP_STATUS.OK, "Eligible branches retrieved.", {
+      available: true,
+      branches,
+      branch: branches[0],
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/delivery/branch-selection", validate(locationDetectSchema), async (req, res, next) => {
+  try {
+    const eligible = await findEligibleBranches(req.body.latitude, req.body.longitude);
+    if (!eligible.length) {
+      return success(res, HTTP_STATUS.OK, "No eligible delivery branch found.", {
+        available: false,
+        branch: null,
+        reason: "We are not delivering to this location right now.",
+      });
+    }
+    const selected = eligible[0];
+    return success(res, HTTP_STATUS.OK, "Nearest eligible branch selected.", {
+      available: true,
+      branch: {
+        id: String(selected.branch.id),
+        name: selected.branch.name,
+        code: selected.branch.code,
+        distanceKm: Number(selected.distanceKm.toFixed(3)),
+        deliveryCharge: selected.deliveryCharge,
+        estimatedDeliveryMin: selected.estimatedDeliveryMin,
+        estimatedDeliveryMax: selected.estimatedDeliveryMax,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.use(authenticate, requireRoles("Customer"));
 
 router.get("/profile", async (req, res) => {
@@ -167,12 +321,97 @@ router.put("/cart", validate(customerCartSchema), async (req, res, next) => {
     );
     const menuItemIds = req.body.items.map((item) => String(item.menuItemId));
     if (menuItemIds.length) {
-      const existingItems = await sequelize.query(
-        "SELECT id FROM menu_items WHERE id IN (:menuItemIds)",
-        { type: QueryTypes.SELECT, replacements: { menuItemIds }, transaction },
-      );
-      if (existingItems.length !== menuItemIds.length) {
-        throw Object.assign(new Error("One or more cart items no longer exist."), { status: HTTP_STATUS.CONFLICT });
+      const orderableItems = await sequelize.query(`
+        SELECT item.id, item.category_id, item.price
+          FROM menu_items item
+          JOIN categories category ON category.id = item.category_id
+         WHERE item.id IN (:menuItemIds)
+           AND item.is_active = true
+           AND category.is_active = true
+           AND category.category_type = 'menu'
+           AND item.metadata->>'recordType' IS DISTINCT FROM 'group'
+           AND item.metadata->>'recordType' IS DISTINCT FROM 'variant'
+           AND item.parent_id IS NULL
+         FOR SHARE OF item, category
+      `, { type: QueryTypes.SELECT, replacements: { menuItemIds }, transaction });
+      if (orderableItems.length !== menuItemIds.length) {
+        throw Object.assign(new Error("One or more cart items are inactive or no longer orderable."), { status: HTTP_STATUS.CONFLICT });
+      }
+      const settings = await getCustomerOrderingSettings(transaction);
+      if (req.body.fulfillmentType && (
+        !settings.enabled ||
+        (req.body.fulfillmentType === "pickup" && !settings.pickupEnabled) ||
+        (req.body.fulfillmentType === "delivery" && !settings.deliveryEnabled)
+      )) {
+        throw Object.assign(new Error("This order type is not available right now."), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+      }
+      const requestedItems = req.body.items.map((item) => {
+        const menuItem = orderableItems.find((row) => String(row.id) === String(item.menuItemId));
+        return {
+          menuItemId: String(menuItem.id),
+          categoryId: String(menuItem.category_id),
+          price: Number(menuItem.price),
+          quantity: item.quantity,
+        };
+      });
+      const branchConfigurations = settings.branches.filter((branch) => {
+        if (req.body.fulfillmentType === "pickup") return branch.pickupEnabled;
+        if (req.body.fulfillmentType === "delivery") return branch.deliveryEnabled;
+        return branch.pickupEnabled || branch.deliveryEnabled;
+      });
+      const hasRoutingConfiguration = settings.branches.some((branch) =>
+        branch.pickupEnabled || branch.deliveryEnabled);
+      if (req.body.fulfillmentType && !branchConfigurations.length) {
+        throw Object.assign(new Error("This order type is not configured at any location."), { status: HTTP_STATUS.CONFLICT });
+      }
+      if (hasRoutingConfiguration) {
+        const activeBranches = await sequelize.query(
+          "SELECT id FROM branches WHERE status = 'active' AND id IN (:ids)",
+          {
+            type: QueryTypes.SELECT,
+            replacements: { ids: branchConfigurations.map((branch) => branch.branchId) },
+            transaction,
+          },
+        );
+        if (!activeBranches.length) {
+          throw Object.assign(new Error("No active location can fulfil this cart right now."), { status: HTTP_STATUS.CONFLICT });
+        }
+        if (req.body.fulfillmentType === "pickup" ||
+            (req.body.fulfillmentType === "delivery" && req.body.addressId)) {
+          let address = null;
+          if (req.body.fulfillmentType === "delivery") {
+            const [addressRow] = await sequelize.query(`
+              SELECT latitude, longitude FROM customer_addresses
+               WHERE id = :addressId AND user_id = :userId
+            `, {
+              type: QueryTypes.SELECT,
+              replacements: { addressId: req.body.addressId, userId: req.user.id },
+              transaction,
+            });
+            if (!addressRow) {
+              throw Object.assign(new Error("Choose a saved delivery address for this cart."), { status: HTTP_STATUS.BAD_REQUEST });
+            }
+            address = addressRow;
+          }
+          await chooseFulfillmentBranch({
+            settings,
+            fulfillmentType: req.body.fulfillmentType,
+            address,
+            items: requestedItems,
+            transaction,
+          });
+        } else {
+          const availableBranches = [];
+          for (const branch of activeBranches) {
+            if (await areMenuItemsAvailableAtBranch(requestedItems, branch.id, transaction)) {
+              availableBranches.push(branch.id);
+              break;
+            }
+          }
+          if (!availableBranches.length) {
+            throw Object.assign(new Error("No active location can fulfil all selected cart items right now."), { status: HTTP_STATUS.CONFLICT });
+          }
+        }
       }
     }
     await sequelize.query(
@@ -222,13 +461,35 @@ router.put("/profile", validate(customerProfileSchema), async (req, res, next) =
 router.get("/addresses", async (req, res, next) => {
   try {
     const addresses = await sequelize.query(`
-      SELECT id, label, recipient_name, phone_number, address_line_1,
-             address_line_2, city, state, postal_code, latitude, longitude, is_default
+      SELECT id, label, address_type, recipient_name, phone_number, address_line_1,
+             address_line_2, building_name, landmark, area, district, city, state,
+             country, postal_code, latitude, longitude, location_accuracy,
+             location_timestamp, is_default, is_active
         FROM customer_addresses
-       WHERE user_id = :userId
+       WHERE user_id = :userId AND is_active = true
        ORDER BY is_default DESC, id
     `, { type: QueryTypes.SELECT, replacements: { userId: req.user.id } });
     return success(res, HTTP_STATUS.OK, "Customer addresses retrieved.", { addresses });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/addresses/:id", validate(customerOrderIdSchema, "params"), async (req, res, next) => {
+  try {
+    const rows = await sequelize.query(`
+      SELECT id, label, address_type, recipient_name, phone_number, address_line_1,
+             address_line_2, building_name, landmark, area, district, city, state,
+             country, postal_code, latitude, longitude, location_accuracy,
+             location_timestamp, is_default, is_active
+        FROM customer_addresses
+       WHERE id = :id AND user_id = :userId AND is_active = true
+    `, {
+      type: QueryTypes.SELECT,
+      replacements: { id: req.params.id, userId: req.user.id },
+    });
+    if (!rows[0]) return failure(res, HTTP_STATUS.NOT_FOUND, "Customer address not found.");
+    return success(res, HTTP_STATUS.OK, "Customer address retrieved.", rows[0]);
   } catch (error) {
     return next(error);
   }
@@ -251,28 +512,39 @@ router.post("/addresses", validate(customerAddressSchema), async (req, res, next
     }
     const rows = await sequelize.query(`
       INSERT INTO customer_addresses(
-        user_id, label, recipient_name, phone_number, address_line_1, address_line_2,
-        city, state, postal_code, latitude, longitude, is_default
+        user_id, label, address_type, recipient_name, phone_number, address_line_1, address_line_2,
+        building_name, landmark, area, district, city, state, country, postal_code,
+        latitude, longitude, location_accuracy, location_timestamp, is_default
       ) VALUES (
-        :userId, :label, :recipientName, :phoneNumber, :addressLine1, :addressLine2,
-        :city, :state, :postalCode, :latitude, :longitude, :isDefault
+        :userId, :label, :addressType, :recipientName, :phoneNumber, :addressLine1, :addressLine2,
+        :buildingName, :landmark, :area, :district, :city, :state, :country, :postalCode,
+        :latitude, :longitude, :locationAccuracy, :locationTimestamp, :isDefault
       )
-      RETURNING id, label, recipient_name, phone_number, address_line_1, address_line_2,
-                city, state, postal_code, latitude, longitude, is_default
+      RETURNING id, label, address_type, recipient_name, phone_number, address_line_1, address_line_2,
+                building_name, landmark, area, district, city, state, country, postal_code,
+                latitude, longitude, location_accuracy, location_timestamp, is_default, is_active
     `, {
       type: QueryTypes.SELECT,
       replacements: {
         userId: req.user.id,
         label: body.label,
+        addressType: body.address_type || "home",
         recipientName: body.recipient_name,
         phoneNumber: body.phone_number,
         addressLine1: body.address_line_1,
         addressLine2: body.address_line_2 || null,
+        buildingName: body.building_name || null,
+        landmark: body.landmark || null,
+        area: body.area || null,
+        district: body.district || null,
         city: body.city,
         state: body.state,
+        country: body.country || "India",
         postalCode: body.postal_code,
         latitude: body.latitude,
         longitude: body.longitude,
+        locationAccuracy: body.location_accuracy ?? null,
+        locationTimestamp: body.location_timestamp ?? null,
         isDefault,
       },
       transaction,
@@ -289,6 +561,19 @@ router.put("/addresses/:id", validate(customerOrderIdSchema, "params"), validate
   const transaction = await sequelize.transaction();
   try {
     const body = req.body;
+    const targetRows = await sequelize.query(`
+      SELECT id FROM customer_addresses
+       WHERE id = :id AND user_id = :userId
+       FOR UPDATE
+    `, {
+      type: QueryTypes.SELECT,
+      replacements: { id: req.params.id, userId: req.user.id },
+      transaction,
+    });
+    if (!targetRows[0]) {
+      await transaction.rollback();
+      return failure(res, HTTP_STATUS.NOT_FOUND, "Customer address not found.");
+    }
     if (body.is_default === true) {
       await sequelize.query(
         "UPDATE customer_addresses SET is_default = false, updated_at = now() WHERE user_id = :userId",
@@ -297,24 +582,37 @@ router.put("/addresses/:id", validate(customerOrderIdSchema, "params"), validate
     }
     const rows = await sequelize.query(`
       UPDATE customer_addresses
-         SET label = :label, recipient_name = :recipientName, phone_number = :phoneNumber,
-             address_line_1 = :addressLine1, address_line_2 = :addressLine2, city = :city,
-             state = :state, postal_code = :postalCode, latitude = :latitude,
-             longitude = :longitude, is_default = :isDefault, updated_at = now()
+         SET label = :label, address_type = :addressType, recipient_name = :recipientName,
+             phone_number = :phoneNumber, address_line_1 = :addressLine1,
+             address_line_2 = :addressLine2, building_name = :buildingName,
+             landmark = :landmark, area = :area, district = :district,
+             city = :city, state = :state, country = :country,
+             postal_code = :postalCode, latitude = :latitude, longitude = :longitude,
+             location_accuracy = :locationAccuracy, location_timestamp = :locationTimestamp,
+             is_default = :isDefault, updated_at = now()
        WHERE id = :id AND user_id = :userId
-      RETURNING id, label, recipient_name, phone_number, address_line_1, address_line_2,
-                city, state, postal_code, latitude, longitude, is_default
+      RETURNING id, label, address_type, recipient_name, phone_number, address_line_1, address_line_2,
+                building_name, landmark, area, district, city, state, country, postal_code,
+                latitude, longitude, location_accuracy, location_timestamp, is_default, is_active
     `, {
       type: QueryTypes.SELECT,
       replacements: {
         ...body,
         id: req.params.id,
         userId: req.user.id,
+        addressType: body.address_type || "home",
         recipientName: body.recipient_name,
         phoneNumber: body.phone_number,
         addressLine1: body.address_line_1,
         addressLine2: body.address_line_2 || null,
+        buildingName: body.building_name || null,
+        landmark: body.landmark || null,
+        area: body.area || null,
+        district: body.district || null,
+        country: body.country || "India",
         postalCode: body.postal_code,
+        locationAccuracy: body.location_accuracy ?? null,
+        locationTimestamp: body.location_timestamp ?? null,
         isDefault: body.is_default === true,
       },
       transaction,
@@ -331,10 +629,45 @@ router.put("/addresses/:id", validate(customerOrderIdSchema, "params"), validate
   }
 });
 
+router.patch("/addresses/:id/default", validate(customerOrderIdSchema, "params"), async (req, res, next) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const target = await sequelize.query(`
+      SELECT id FROM customer_addresses
+       WHERE id = :id AND user_id = :userId AND is_active = true
+       FOR UPDATE
+    `, {
+      type: QueryTypes.SELECT,
+      replacements: { id: req.params.id, userId: req.user.id },
+      transaction,
+    });
+    if (!target[0]) {
+      await transaction.rollback();
+      return failure(res, HTTP_STATUS.NOT_FOUND, "Customer address not found.");
+    }
+    await sequelize.query(
+      "UPDATE customer_addresses SET is_default = false, updated_at = now() WHERE user_id = :userId",
+      { replacements: { userId: req.user.id }, transaction },
+    );
+    await sequelize.query(
+      "UPDATE customer_addresses SET is_default = true, updated_at = now() WHERE id = :id AND user_id = :userId",
+      { replacements: { id: req.params.id, userId: req.user.id }, transaction },
+    );
+    await transaction.commit();
+    return success(res, HTTP_STATUS.OK, "Default customer address updated.", { id: String(req.params.id) });
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    return next(error);
+  }
+});
+
 router.delete("/addresses/:id", validate(customerOrderIdSchema, "params"), async (req, res, next) => {
   try {
     const rows = await sequelize.query(
-      "DELETE FROM customer_addresses WHERE id = :id AND user_id = :userId RETURNING id",
+      `UPDATE customer_addresses
+          SET is_active = false, is_default = false, updated_at = now()
+        WHERE id = :id AND user_id = :userId AND is_active = true
+      RETURNING id`,
       { type: QueryTypes.SELECT, replacements: { id: req.params.id, userId: req.user.id } },
     );
     if (!rows[0]) return failure(res, HTTP_STATUS.NOT_FOUND, "Customer address not found.");
@@ -562,8 +895,25 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       items: normalizedItems,
       transaction,
     });
+    let branchDeliveryCharge = settings.deliveryCharge;
+    if (body.fulfillmentType === "delivery") {
+      const [branchDeliveryConfig] = await sequelize.query(`
+        SELECT delivery_charge, free_delivery_minimum
+          FROM branches
+         WHERE id = :branchId
+      `, {
+        type: QueryTypes.SELECT,
+        replacements: { branchId },
+        transaction,
+      });
+      if (branchDeliveryConfig) {
+        branchDeliveryCharge = subtotal >= Number(branchDeliveryConfig.free_delivery_minimum || 0)
+          ? 0
+          : Number(branchDeliveryConfig.delivery_charge || 0);
+      }
+    }
     const generalDiscountAmount = Math.round(subtotal * settings.discountPercent) / 100;
-    const deliveryFee = body.fulfillmentType === "delivery" ? settings.deliveryCharge : 0;
+    const deliveryFee = body.fulfillmentType === "delivery" ? branchDeliveryCharge : 0;
     let campaign = null;
     let campaignDiscountAmount = 0;
     let campaignIdempotencyKey = null;
@@ -697,7 +1047,7 @@ router.post("/orders", validate(customerOrderSchema), async (req, res, next) => 
       throw Object.assign(new Error("First-delivery welcome offers can only be used on delivery orders."), { status: HTTP_STATUS.BAD_REQUEST });
     }
     const taxAmount = Math.round((subtotal - discountAmount) * settings.taxRate) / 100;
-    const total = Math.round((subtotal - discountAmount + taxAmount + deliveryCharge - deliveryDiscountAmount) * 100) / 100;
+    const total = Math.round((subtotal - discountAmount + taxAmount + deliveryFee - deliveryDiscountAmount) * 100) / 100;
     const branch = await lockCustomerOrderBranch(branchId, transaction);
     if (!branch) {
       throw Object.assign(new Error("The selected pickup location is no longer available."), {

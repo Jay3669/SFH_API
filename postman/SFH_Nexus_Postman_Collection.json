@@ -34,6 +34,43 @@
   ],
   "item": [
     {
+      "name": "Location and Delivery",
+      "item": [
+        {
+          "name": "Detect location",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"latitude\": 17.385,\n  \"longitude\": 78.4867,\n  \"accuracy\": 20,\n  \"timestamp\": \"2026-12-30T08:30:00.000Z\"\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/customer/location/detect", "host": ["{{baseUrl}}"], "path": ["api", "customer", "location", "detect"]},
+            "auth": {"type": "noauth"}
+          },
+          "response": []
+        },
+        {
+          "name": "Delivery availability",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "application/json"}],
+            "url": {"raw": "{{baseUrl}}/api/customer/delivery/availability?latitude=17.385&longitude=78.4867", "host": ["{{baseUrl}}"], "path": ["api", "customer", "delivery", "availability"], "query": [{"key": "latitude", "value": "17.385"}, {"key": "longitude", "value": "78.4867"}]},
+            "auth": {"type": "noauth"}
+          },
+          "response": []
+        },
+        {
+          "name": "Select nearest eligible branch",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\n  \"latitude\": 17.385,\n  \"longitude\": 78.4867\n}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{baseUrl}}/api/customer/delivery/branch-selection", "host": ["{{baseUrl}}"], "path": ["api", "customer", "delivery", "branch-selection"]},
+            "auth": {"type": "noauth"}
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "System",
       "description": "Service liveness endpoint.",
       "item": [

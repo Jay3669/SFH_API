@@ -59,6 +59,12 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | PATCH | `/api/notifications/:id/read` | Mark notification read | Protected |
 | GET | `/api/customer/config` | Get sanitized customer ordering and payment configuration (no branch details) | Public |
 | GET | `/api/customer/menu` | Get available customer menu items without branch identifiers | Public |
+| POST | `/api/customer/location/detect` | Validate coordinates and reverse-geocode an address for an optional guest session | Public |
+| POST | `/api/customer/location/validate` | Validate coordinate ranges | Public |
+| GET | `/api/customer/location/search?q=:query` | Search for an address through the configured geocoding provider | Public |
+| GET | `/api/customer/delivery/availability?latitude=:lat&longitude=:lng` | Check nearest eligible branch and delivery availability | Public |
+| POST | `/api/customer/location/branches` | Return eligible branches ordered by distance | Public |
+| POST | `/api/customer/delivery/branch-selection` | Select the nearest eligible branch | Public |
 | GET | `/api/customer/home-banners` | Get the enabled default-banner setting and currently scheduled home campaigns | Public |
 | GET | `/api/customer/home-banners/:id/image?variant=mobile` | Get a scheduled campaign's desktop image, or optional mobile image variant | Public |
 | GET | `/api/home-banners/admin/list` | List home campaigns and default-banner state without image bytes | Admin |
@@ -73,7 +79,9 @@ All protected endpoints require `Authorization: Bearer <access token>`. Successf
 | PUT | `/api/customer/cart` | Replace the signed-in customer's saved cart (send an empty `items` array to clear it) | Customer |
 | GET | `/api/customer/addresses` | List the signed-in customer's saved addresses | Customer |
 | POST | `/api/customer/addresses` | Save a delivery address | Customer |
+| GET | `/api/customer/addresses/:id` | Get an owned active delivery address | Customer |
 | PUT | `/api/customer/addresses/:id` | Update an owned delivery address | Customer |
+| PATCH | `/api/customer/addresses/:id/default` | Set an owned address as default | Customer |
 | DELETE | `/api/customer/addresses/:id` | Delete an owned delivery address | Customer |
 | GET | `/api/customer/orders` | List the signed-in customer's orders | Customer |
 | GET | `/api/customer/orders/:id` | Get an owned customer order | Customer |

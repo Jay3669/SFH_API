@@ -10,6 +10,7 @@ import {
 } from "../src/validators/customerOrdering.js";
 import {
   distanceInKm,
+  areMenuItemsAvailableAtBranch,
   getAvailableMenuItemIds,
   chooseFulfillmentBranch,
   lockCustomerOrderBranch,
@@ -145,6 +146,16 @@ test("customer carts allow clearing but reject duplicate items and invalid quant
   assert.equal(customerCartSchema.safeParse({
     items: [{ menuItemId: "12", quantity: 6 }],
   }).success, false);
+  assert.equal(customerCartSchema.safeParse({
+    fulfillmentType: "delivery",
+    addressId: "8",
+    items: [{ menuItemId: "12", quantity: 2 }],
+  }).success, true);
+  assert.equal(customerCartSchema.safeParse({
+    fulfillmentType: "pickup",
+    addressId: "8",
+    items: [{ menuItemId: "12", quantity: 2 }],
+  }).success, false);
 });
 
 test("delivery addresses require coordinates within geographic bounds", () => {
@@ -275,6 +286,39 @@ test("menu availability query expands branch IDs into a PostgreSQL array", async
     assert.match(statement, /\)\)\) AS available\s+FROM menu_items/);
     assert.deepEqual(replacements, { menuItemIds: ["12"], branchIds: ["3", "4"] });
     assert.deepEqual([...availableItems], ["12"]);
+  } finally {
+    query.mock.restore();
+  }
+});
+
+test("cart availability checks the full item set, branch, activity, and requested quantities", async () => {
+  let statement;
+  let replacements;
+  let available = true;
+  const query = mock.method(sequelize, "query", async (sql, options) => {
+    statement = sql;
+    replacements = options.replacements;
+    return [{ available }];
+  });
+
+  try {
+    const items = [
+      { menuItemId: "12", quantity: 2 },
+      { menuItemId: "13", quantity: 4 },
+    ];
+    assert.equal(await areMenuItemsAvailableAtBranch(items, "3", {}), true);
+    assert.match(statement, /item\.is_active = true/);
+    assert.match(statement, /recipe\.branch_id IS NULL OR recipe\.branch_id = :branchId/);
+    assert.match(statement, /stock\.available_balance </);
+    assert.match(statement, /stock_item\.is_active = false/);
+    assert.match(statement, /ingredient\.quantity_base \* requested\.quantity/);
+    assert.deepEqual(replacements, {
+      menuItemIds: ["12", "13"],
+      quantities: [2, 4],
+      branchId: "3",
+    });
+    available = false;
+    assert.equal(await areMenuItemsAvailableAtBranch(items, "3", {}), false);
   } finally {
     query.mock.restore();
   }

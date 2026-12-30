@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import { HTTP_STATUS } from "../config/httpStatus.js";
 import { sequelize } from "../config/database.js";
 import { customerOrderingSettingsSchema } from "../validators/customerOrdering.js";
+import { findEligibleBranches } from "./locationService.js";
 
 export const DEFAULT_CUSTOMER_ORDERING_SETTINGS = {
   enabled: false,
@@ -117,12 +118,13 @@ export async function isMenuItemAvailableAtBranch(menuItemId, branchId, quantity
                  ON stock.stock_item_id = ingredient.stock_item_id
                 AND stock.branch_id = :branchId
                 AND stock.is_active = true
-               JOIN stock_items stock_item
+               LEFT JOIN stock_items stock_item
                  ON stock_item.id = ingredient.stock_item_id
-                AND stock_item.is_active = true
               WHERE ingredient.recipe_version_id = version.id
                 AND (
-                  stock.stock_item_id IS NULL
+                  stock_item.id IS NULL
+                  OR stock_item.is_active = false
+                  OR stock.stock_item_id IS NULL
                   OR stock.available_balance <
                     ingredient.quantity_base * :quantity / NULLIF(version.expected_yield, 0)
                 )
@@ -132,6 +134,70 @@ export async function isMenuItemAvailableAtBranch(menuItemId, branchId, quantity
     type: QueryTypes.SELECT,
     transaction,
     replacements: { menuItemId, branchId, quantity },
+  });
+  return rows[0]?.available === true;
+}
+
+export async function areMenuItemsAvailableAtBranch(items, branchId, transaction) {
+  if (!items.length) return true;
+  const rows = await sequelize.query(`
+    WITH requested AS (
+      SELECT * FROM UNNEST(
+        ARRAY[:menuItemIds]::BIGINT[],
+        ARRAY[:quantities]::INTEGER[]
+      ) AS selected(menu_item_id, quantity)
+    )
+    SELECT COALESCE(BOOL_AND(
+      EXISTS (
+        SELECT 1
+          FROM menu_items item
+         WHERE item.id = requested.menu_item_id
+           AND item.is_active = true
+           AND (item.branch_id IS NULL OR item.branch_id = :branchId)
+      ) AND (
+        NOT EXISTS (
+          SELECT 1 FROM recipes any_recipe
+           WHERE any_recipe.menu_item_id = requested.menu_item_id
+             AND any_recipe.is_archived = false
+        ) OR EXISTS (
+          SELECT 1
+            FROM recipes recipe
+            JOIN recipe_versions version
+              ON version.recipe_id = recipe.id
+             AND version.version = recipe.current_version
+           WHERE recipe.menu_item_id = requested.menu_item_id
+             AND recipe.is_archived = false
+             AND (recipe.branch_id IS NULL OR recipe.branch_id = :branchId)
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM recipe_ingredients ingredient
+                 LEFT JOIN stock_item_branches stock
+                   ON stock.stock_item_id = ingredient.stock_item_id
+                  AND stock.branch_id = :branchId
+                  AND stock.is_active = true
+                 LEFT JOIN stock_items stock_item
+                   ON stock_item.id = ingredient.stock_item_id
+                WHERE ingredient.recipe_version_id = version.id
+                  AND (
+                    stock_item.id IS NULL
+                    OR stock_item.is_active = false
+                    OR stock.stock_item_id IS NULL
+                    OR stock.available_balance <
+                      ingredient.quantity_base * requested.quantity / NULLIF(version.expected_yield, 0)
+                  )
+             )
+        )
+      )
+    ), false) AS available
+      FROM requested
+  `, {
+    type: QueryTypes.SELECT,
+    transaction,
+    replacements: {
+      menuItemIds: items.map((item) => item.menuItemId),
+      quantities: items.map((item) => item.quantity),
+      branchId,
+    },
   });
   return rows[0]?.available === true;
 }
@@ -165,12 +231,13 @@ export async function getAvailableMenuItemIds(menuItemIds, branchIds) {
                         ON stock.stock_item_id = ingredient.stock_item_id
                        AND stock.branch_id = branch_rows.candidate_branch
                        AND stock.is_active = true
-                      JOIN stock_items stock_item
+                      LEFT JOIN stock_items stock_item
                         ON stock_item.id = ingredient.stock_item_id
-                       AND stock_item.is_active = true
                      WHERE ingredient.recipe_version_id = version.id
                        AND (
-                         stock.stock_item_id IS NULL
+                         stock_item.id IS NULL
+                         OR stock_item.is_active = false
+                         OR stock.stock_item_id IS NULL
                          OR stock.available_balance <
                            ingredient.quantity_base / NULLIF(version.expected_yield, 0)
                        )
@@ -209,7 +276,22 @@ export async function chooseFulfillmentBranch({ settings, fulfillmentType, addre
   const activeIds = new Set(activeBranches.map((branch) => String(branch.id)));
   const candidates = branchConfigurations.filter((branch) => activeIds.has(String(branch.branchId)));
   if (fulfillmentType === "delivery") {
+    const eligibleBranches = await findEligibleBranches(
+      Number(address.latitude),
+      Number(address.longitude),
+    );
+    const eligibleIds = new Map(eligibleBranches.map((item) => [
+      String(item.branch.id),
+      item.distanceKm,
+    ]));
     for (const candidate of candidates) {
+      if (!eligibleIds.has(String(candidate.branchId))) continue;
+      candidate.distance = eligibleIds.get(String(candidate.branchId));
+    }
+    // Unit-test and legacy deployments may not have migrated branch delivery
+    // columns yet. Preserve the existing global-radius calculation as fallback.
+    for (const candidate of candidates) {
+      if (candidate.distance != null) continue;
       if (candidate.latitude == null || candidate.longitude == null) continue;
       candidate.distance = distanceInKm(
         { latitude: Number(candidate.latitude), longitude: Number(candidate.longitude) },
@@ -224,9 +306,10 @@ export async function chooseFulfillmentBranch({ settings, fulfillmentType, addre
         status: HTTP_STATUS.CONFLICT,
       });
     }
-    const candidatesInRange = candidates.filter(
-      (candidate) => candidate.distance != null && candidate.distance <= settings.deliveryRadiusKm,
-    );
+    const candidatesInRange = candidates.filter((candidate) =>
+      candidate.distance != null &&
+      (eligibleIds.has(String(candidate.branchId)) ||
+        candidate.distance <= settings.deliveryRadiusKm));
     if (!candidatesInRange.length) {
       const hasLocationCoordinates = candidates.some((candidate) => candidate.distance != null);
       throw Object.assign(
@@ -241,8 +324,7 @@ export async function chooseFulfillmentBranch({ settings, fulfillmentType, addre
   }
 
   for (const candidate of candidates) {
-    if (fulfillmentType === "delivery" &&
-        (candidate.distance == null || candidate.distance > settings.deliveryRadiusKm)) continue;
+    if (fulfillmentType === "delivery" && candidate.distance == null) continue;
     const lockedBranches = await sequelize.query(
       "SELECT id FROM branches WHERE id = :branchId AND status = 'active' FOR UPDATE",
       { type: QueryTypes.SELECT, transaction, replacements: { branchId: candidate.branchId } },

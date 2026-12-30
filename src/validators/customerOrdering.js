@@ -47,13 +47,46 @@ export const customerProfileSchema = z.object({
 
 export const customerAddressSchema = z.object({
   label: z.string().trim().min(1).max(80),
+  address_type: z.enum(["home", "work", "other"]).optional(),
   recipient_name: z.string().trim().min(1).max(160),
   phone_number: z.string().trim().min(7).max(24),
   address_line_1: z.string().trim().min(1).max(255),
   address_line_2: z.string().trim().max(255).nullable().optional(),
+  building_name: z.string().trim().max(255).nullable().optional(),
+  landmark: z.string().trim().max(255).nullable().optional(),
+  area: z.string().trim().max(255).nullable().optional(),
+  district: z.string().trim().max(255).nullable().optional(),
   city: z.string().trim().min(1).max(120),
   state: z.string().trim().min(1).max(120),
+  country: z.string().trim().min(1).max(120).optional(),
   postal_code: z.string().trim().min(3).max(16),
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  location_accuracy: z.number().finite().min(0).max(100000).nullable().optional(),
+  location_timestamp: z.iso.datetime({ offset: true }).nullable().optional(),
+  is_default: z.boolean().optional(),
+});
+
+export const locationDetectSchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  accuracy: z.number().finite().min(0).max(100000).optional(),
+  timestamp: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+
+export const locationAddressSchema = z.object({
+  address_type: z.enum(["home", "work", "other"]).optional(),
+  recipient_name: z.string().trim().min(1).max(160).optional(),
+  recipient_phone: z.string().trim().min(7).max(24).optional(),
+  address_line: z.string().trim().min(1).max(255),
+  building_name: z.string().trim().max(255).nullable().optional(),
+  landmark: z.string().trim().max(255).nullable().optional(),
+  area: z.string().trim().max(255).nullable().optional(),
+  city: z.string().trim().min(1).max(120),
+  district: z.string().trim().max(255).nullable().optional(),
+  state: z.string().trim().min(1).max(120),
+  country: z.string().trim().min(1).max(120).default("India"),
+  pincode: z.string().trim().min(3).max(16),
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
   is_default: z.boolean().optional(),
@@ -104,7 +137,16 @@ export const customerCartSchema = z.object({
     menuItemId: idValue,
     quantity: z.number().int().min(1).max(5),
   })).max(50),
+  fulfillmentType: z.enum(["pickup", "delivery"]).optional(),
+  addressId: idValue.optional(),
 }).superRefine((cart, context) => {
+  if (cart.addressId != null && cart.fulfillmentType !== "delivery") {
+    context.addIssue({
+      code: "custom",
+      path: ["addressId"],
+      message: "A delivery address can only be supplied for delivery carts.",
+    });
+  }
   const menuItemIds = new Set();
   cart.items.forEach((item, index) => {
     const menuItemId = String(item.menuItemId);
